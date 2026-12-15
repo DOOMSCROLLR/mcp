@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.8
+
+- Restrict OAuth clients registered with ChatGPT or OpenAI callbacks to post summaries and like rankings, even on the default authorization route. Apply the same limit to existing grants and refreshes. Other clients retain their consented access.
+
 ## 1.1.7
 
 - Add an opt-in read-only OAuth connection for post search and like rankings. Full-access integrations keep the existing tool catalog.

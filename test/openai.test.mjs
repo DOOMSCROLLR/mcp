@@ -36,7 +36,16 @@ test("OpenAI package identifies the existing listing, remote and review cases", 
   for (const entry of review.test_cases.positive) assert.ok(tools.includes(entry.tools_triggered));
 });
 
-test("OpenAI OAuth grants only post summaries and likes across protocols and refresh", async t => {
+for (const [label, redirect_uri, path] of [
+  ["ChatGPT on the default route", "https://chatgpt.com/connector_platform_oauth_redirect", "/oauth/authorize"],
+  ["OpenAI dashboard on the default route", "https://platform.openai.com/apps-manage/oauth", "/oauth/authorize"],
+  ["Explicit read-only consent", "https://cursor.com/callback", POSTS_AUTHORIZE_PATH],
+]) {
+  test(`${label}: only post summaries and likes across protocols and refresh`, t =>
+    checkReadOnlyGrant(t, redirect_uri, path));
+}
+
+async function checkReadOnlyGrant(t, redirect_uri, path) {
   const localFetch = globalThis.fetch;
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -64,10 +73,9 @@ test("OpenAI OAuth grants only post summaries and likes across protocols and ref
   await once(server, "listening");
   const origin = `http://127.0.0.1:${server.address().port}`;
   const form = (path, data) => localFetch(origin + path, { method: "POST", body: new URLSearchParams(data) });
-  const redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect";
   const registration = await localFetch(`${origin}/oauth/register`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_name: "ChatGPT", redirect_uris: [redirect_uri] }),
+    body: JSON.stringify({ client_name: "MCP client", redirect_uris: [redirect_uri] }),
   });
   assert.equal(registration.status, 201);
   const { client_id } = await registration.json();
@@ -76,12 +84,12 @@ test("OpenAI OAuth grants only post summaries and likes across protocols and ref
     client_id, redirect_uri, response_type: "code", state: "fixture", scope: "mcp",
     code_challenge_method: "S256", code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
   };
-  const consent = await localFetch(`${origin}${POSTS_AUTHORIZE_PATH}?${new URLSearchParams(params)}`);
+  const consent = await localFetch(`${origin}${path}?${new URLSearchParams(params)}`);
   const html = await consent.text();
   assert.match(html, /Read-only access/);
   assert.match(html, /action="\/oauth\/authorize\/posts"/);
   assert.doesNotMatch(html, /payment intent/);
-  const redirect = await form(POSTS_AUTHORIZE_PATH, { ...params, email: "demo@example.test", password: "fixture" });
+  const redirect = await form(path, { ...params, email: "demo@example.test", password: "fixture" });
   const code = decodeURIComponent((await redirect.text()).match(/[?&]code=([^&"]+)/)[1]);
   const grant = await form("/oauth/token", { grant_type: "authorization_code", code, client_id, redirect_uri, code_verifier });
   const { access_token, refresh_token } = await grant.json();
@@ -133,4 +141,4 @@ test("OpenAI OAuth grants only post summaries and likes across protocols and ref
   assert.doesNotMatch(failure.result.content[0].text, /private/);
   const full = await rpc("fixture", "tools/list");
   assert.ok(full.result.tools.some(tool => tool.name === "doomscrollr_publish_post"));
-});
+}

@@ -403,9 +403,25 @@ async function exchangeDoomscrollrCredentials(email: string, password: string, u
   }
 }
 
+// The OpenAI listing reuses the original OAuth endpoint. Apply its read-only
+// limit to the signed registration, not to a display name or an HTTP header.
+function isOpenAIClient(client: RegisteredClient): boolean {
+  return client.redirectUris.some(uri => {
+    const url = new URL(uri);
+    return url.protocol === "https:" && /(^|\.)(chatgpt|openai)\.com\.?$/.test(url.hostname);
+  });
+}
+
+export function isPostsOnlyGrant(grant: Pick<TokenPayload, "clientId" | "postsOnly">): boolean {
+  if (grant.postsOnly) return true;
+  // Older access and refresh tokens carry the registration but not the limit.
+  const client = grant.clientId && readRegisteredClient(grant.clientId);
+  return client ? isOpenAIClient(client) : false;
+}
+
 export function resolveMcpAccess(token: string) {
   const oauthAccess = readOAuthToken(token, "access");
-  if (oauthAccess) return { apiKey: oauthAccess.apiKey, postsOnly: oauthAccess.postsOnly === true };
+  if (oauthAccess) return { apiKey: oauthAccess.apiKey, postsOnly: isPostsOnlyGrant(oauthAccess) };
   // Never reinterpret an expired/invalid OAuth token, refresh token or code as an API key.
   if (token.startsWith("dso_") || /^ds[cr]_[^.]+\.[^.]+\.[^.]+$/.test(token)) return null;
 
@@ -588,8 +604,8 @@ function resolveAuthorizeClient(req: Request): { client: RegisteredClient; redir
 
 export const POSTS_AUTHORIZE_PATH = "/oauth/authorize/posts";
 
-function postsOnlyConsent(req: Request) {
-  return req.path?.toLowerCase().replace(/\/$/, "") === POSTS_AUTHORIZE_PATH;
+function postsOnlyConsent(req: Request, client: RegisteredClient) {
+  return req.path?.toLowerCase().replace(/\/$/, "") === POSTS_AUTHORIZE_PATH || isOpenAIClient(client);
 }
 
 export function renderAuthorizePage(req: Request, res: Response, errorMessage?: string) {
@@ -611,6 +627,7 @@ export function renderAuthorizePage(req: Request, res: Response, errorMessage?: 
       .send(renderMessagePage("Cannot authorize this client", "This authorization request is invalid."));
   }
 
+  const postsOnly = postsOnlyConsent(req, resolved.client);
   const trusted = isTrustedRedirectUri(resolved.redirectUri);
   const impersonation = looksLikeBrandImpersonation(resolved.client.clientName, resolved.redirectUri);
   const params = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"];
@@ -662,7 +679,7 @@ export function renderAuthorizePage(req: Request, res: Response, errorMessage?: 
   <main>
     <h1>Authorize DOOMSCROLLR MCP</h1>
     <p><strong>${htmlEscape(resolved.client.clientName)}</strong> wants permission to call the DOOMSCROLLR MCP server on your behalf.</p>
-    <p>${htmlEscape(postsOnlyConsent(req) ? POSTS_INFO.description : TOOL_SCOPE)}</p>
+    <p>${htmlEscape(postsOnly ? POSTS_INFO.description : TOOL_SCOPE)}</p>
     ${errorMessage ? `<p class="error">${htmlEscape(errorMessage)}</p>` : ""}
     <dl>
       <dt>Application</dt>
@@ -673,7 +690,7 @@ export function renderAuthorizePage(req: Request, res: Response, errorMessage?: 
       <dd>${htmlEscape(resolved.redirectUri)}</dd>
     </dl>
     ${warning}
-    <form method="post" action="${postsOnlyConsent(req) ? POSTS_AUTHORIZE_PATH : "/oauth/authorize"}" autocomplete="off" target="_top">
+    <form method="post" action="${postsOnly ? POSTS_AUTHORIZE_PATH : "/oauth/authorize"}" autocomplete="off" target="_top">
       ${hidden}
       <label for="email">DOOMSCROLLR email</label>
       <input id="email" name="email" type="email" autocomplete="username" autofocus>
@@ -796,7 +813,7 @@ export async function completeAuthorize(req: Request, res: Response, baseUrl: st
   const code = oauthToken("dsc", {
     type: "code",
     apiKey,
-    postsOnly: postsOnlyConsent(req),
+    postsOnly: postsOnlyConsent(req, resolved.client),
     clientId,
     redirectUri: resolved.redirectUri,
     codeChallenge,
@@ -873,7 +890,8 @@ export function exchangeToken(req: Request, res: Response) {
 
 function issueAccessToken(res: Response, grant: TokenPayload, includeRefreshToken: boolean) {
   // The consented access travels with the sealed grant, including on refresh.
-  const { apiKey, clientId, postsOnly } = grant;
+  const { apiKey, clientId } = grant;
+  const postsOnly = isPostsOnlyGrant(grant);
   const accessToken = oauthToken("dso", {
     type: "access",
     apiKey,

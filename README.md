@@ -176,6 +176,7 @@ npx @modelcontextprotocol/inspector node dist/index.js
 - Tools that mutate or delete data should be confirmed by the user when intent is unclear.
 - Domain purchases and payment-affecting changes require explicit approval.
 - MCP OAuth keeps Dynamic Client Registration available for ChatGPT/Claude/Cursor. Client IDs are signed and bound to registered redirect URIs, PKCE S256 is required, and the consent screen shows the callback host. Rotating the account API key revokes outstanding MCP OAuth tokens.
+- OAuth registrations with a ChatGPT or OpenAI callback have read-only access to `doomscrollr_list_posts` and `doomscrollr_top_liked_posts`. This applies to existing connections as well as new ones. Other OAuth clients can opt into the same limit at `/oauth/authorize/posts`.
 
 ## License
 

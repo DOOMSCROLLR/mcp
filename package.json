@@ -1,6 +1,6 @@
 {
   "name": "@doomscrollr/mcp-server",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "mcpName": "com.doomscrollr/mcp",
   "description": "Manage DOOMSCROLLR sites: publish posts, export subscribers, bulk delete records, change membership access and start domain checkout.",
   "main": "dist/index.js",

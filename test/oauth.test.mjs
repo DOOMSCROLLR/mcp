@@ -5,6 +5,7 @@ import {
   authorizationServerMetadata,
   completeAuthorize,
   exchangeToken,
+  isPostsOnlyGrant,
   isTrustedRedirectHost,
   readRegisteredClient,
   registerOAuthClient,
@@ -197,27 +198,43 @@ test("authorize requires S256 PKCE", () => {
   assert.match(String(res.body), /PKCE/i);
 });
 
-test("authorize shows the registered client name and callback host", () => {
+test("Claude keeps full consent and the registered callback host", () => {
   const { challenge } = pkcePair();
-  const created = registerClient("https://chatgpt.com/connector_platform_oauth_redirect", "ChatGPT");
+  const callback = "https://claude.ai/api/mcp/auth_callback";
+  const created = registerClient(callback, "Claude");
   const res = mockRes();
   renderAuthorizePage(
     mockReq({
-      query: authorizeQuery(
-        created.body.client_id,
-        "https://chatgpt.com/connector_platform_oauth_redirect",
-        challenge
-      ),
+      query: authorizeQuery(created.body.client_id, callback, challenge),
     }),
     res
   );
 
   assert.equal(res.statusCode, 200);
-  assert.match(String(res.body), /ChatGPT/);
-  assert.match(String(res.body), /chatgpt.com/);
+  assert.match(String(res.body), /Claude/);
+  assert.match(String(res.body), /claude\.ai/);
   assert.match(String(res.body), /publish.*permanently delete.*membership access.*payment intent/);
   assert.match(String(res.body), /name="password"/);
   assert.doesNotMatch(String(res.body), /confirm_untrusted_client/);
+});
+
+test("saved grants follow the registered callback, not the client name", () => {
+  for (const [uri, name, expected] of [
+    ["https://chatgpt.com/connector_platform_oauth_redirect", "MCP client", true],
+    ["https://chatgpt.com/connector/oauth/abc", "MCP client", true],
+    ["https://platform.openai.com/apps-manage/oauth", "MCP client", true],
+    ["https://claude.ai/api/mcp/auth_callback", "Claude", false],
+    ["https://cursor.com/callback", "ChatGPT", false],
+    ["https://notchatgpt.com/callback", "ChatGPT", false],
+    ["https://openai.com.example.org/callback", "OpenAI", false],
+  ]) {
+    const created = registerClient(uri, name);
+    assert.equal(created.statusCode, 201);
+    const clientId = created.body.client_id;
+    assert.equal(isPostsOnlyGrant({ clientId }), expected, uri);
+    assert.equal(isPostsOnlyGrant({ clientId, postsOnly: false }), expected, uri);
+    assert.equal(isPostsOnlyGrant({ clientId, postsOnly: true }), true, uri);
+  }
 });
 
 test("authorize warns and requires confirmation for an untrusted callback", () => {
@@ -261,7 +278,8 @@ test("completeAuthorize does not issue a code for an untrusted callback without 
 
 test("token exchange requires PKCE and the registered redirect", async () => {
   const { verifier, challenge } = pkcePair();
-  const created = registerClient("https://chatgpt.com/connector_platform_oauth_redirect", "ChatGPT");
+  const callback = "https://claude.ai/api/mcp/auth_callback";
+  const created = registerClient(callback, "Claude");
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
     const url = String(input);
@@ -279,11 +297,7 @@ test("token exchange requires PKCE and the registered redirect", async () => {
     await completeAuthorize(
       mockReq({
         body: {
-          ...authorizeQuery(
-            created.body.client_id,
-            "https://chatgpt.com/connector_platform_oauth_redirect",
-            challenge
-          ),
+          ...authorizeQuery(created.body.client_id, callback, challenge),
           email: "owner@example.com",
           password: "password",
         },
@@ -303,7 +317,7 @@ test("token exchange requires PKCE and the registered redirect", async () => {
           grant_type: "authorization_code",
           code,
           client_id: created.body.client_id,
-          redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+          redirect_uri: callback,
         },
       }),
       missingPkce
@@ -318,7 +332,7 @@ test("token exchange requires PKCE and the registered redirect", async () => {
           grant_type: "authorization_code",
           code,
           client_id: created.body.client_id,
-          redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+          redirect_uri: callback,
           code_verifier: verifier,
         },
       }),

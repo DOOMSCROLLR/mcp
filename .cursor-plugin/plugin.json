@@ -1,6 +1,6 @@
 {
   "name": "doomscrollr",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "description": "Manage DOOMSCROLLR sites: publish posts, export subscribers, bulk delete records, change membership access and start domain checkout.",
   "author": {
     "name": "DOOMSCROLLR",
