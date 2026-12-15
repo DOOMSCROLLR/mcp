@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.6
+
+- Accept legacy MCP notifications with a matching `Mcp-Method` header, including `notifications/initialized` during directory review.
+
 ## 1.1.5
 
 - Describe each tool and its side effects without directing model behavior or referring to other tools. The 73 released tool names and operations are unchanged.

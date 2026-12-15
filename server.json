@@ -3,7 +3,7 @@
   "name": "com.doomscrollr/mcp",
   "title": "DOOMSCROLLR",
   "description": "Manage sites, publish, bulk delete, change access and start domain checkout.",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "repository": {
     "url": "https://github.com/DOOMSCROLLR/mcp",
     "source": "github"
@@ -19,7 +19,7 @@
     {
       "registryType": "npm",
       "identifier": "@doomscrollr/mcp-server",
-      "version": "1.1.5",
+      "version": "1.1.6",
       "transport": {
         "type": "stdio"
       },

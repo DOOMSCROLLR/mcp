@@ -5,7 +5,7 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import { isJSONRPCRequest } from "@modelcontextprotocol/sdk/types.js";
+import { isJSONRPCNotification, isJSONRPCRequest } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
 import { createServer } from "./server.js";
@@ -247,8 +247,14 @@ app.post("/mcp", async (req, res) => {
       }
       return;
     }
-  } else if (req.header("Mcp-Method") || req.header("Mcp-Name") || req.header("MCP-Protocol-Version") === PROTOCOL) {
-    return res.status(400).json({ jsonrpc: "2.0", error: { code: -32600, message: "Invalid request" } });
+  } else {
+    // Legacy clients can mirror notifications/initialized in Mcp-Method too.
+    // Let the SDK validate the protocol and acknowledge notifications with 202.
+    const method = req.header("Mcp-Method");
+    if (req.header("Mcp-Name") !== undefined || req.header("MCP-Protocol-Version") === PROTOCOL ||
+        (method !== undefined && (!isJSONRPCNotification(message) || method !== message.method))) {
+      return res.status(400).json({ jsonrpc: "2.0", error: { code: -32600, message: "Invalid request" } });
+    }
   }
 
   const server = createServer(apiKey, baseUrl);

@@ -58,6 +58,10 @@ async function post(body, overrides = {}) {
   for (const key in headers) if (headers[key] === null) delete headers[key];
   const response = await localFetch(`${origin}/mcp`, { method: "POST", headers, body: JSON.stringify(body) });
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  if (response.status === 202) {
+    assert.equal(await response.text(), "");
+    return { status: response.status, headers: response.headers };
+  }
   return { status: response.status, headers: response.headers, ...await response.json() };
 }
 
@@ -138,6 +142,24 @@ test("legacy initialize and lists still work with and without version headers", 
   }
   assert.ok(legacy.resources.some(r => r.uri === facts));
   assert.ok(!legacy.tools.some(t => t.name.includes("inbox")));
+});
+
+test("reviewer handshake accepts legacy initialized notifications with mirrored method headers", async () => {
+  const headers = { "MCP-Protocol-Version": "2025-11-25" };
+  const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "reviewer", version: "1" },
+  }}, { ...headers, "Mcp-Method": "initialize" });
+  assert.equal(init.status, 200);
+  const ready = { jsonrpc: "2.0", method: "notifications/initialized" };
+  const mirrored = { ...headers, "Mcp-Method": ready.method };
+  assert.equal((await post(ready, mirrored)).status, 202);
+  assert.equal((await post(ready, headers)).status, 202);
+  assert.equal((await post(ready, { ...mirrored, Authorization: null })).status, 401);
+  assert.equal((await post(ready, { ...mirrored, "Mcp-Method": "tools/call" })).status, 400);
+  assert.equal((await post(ready, { ...mirrored, "Mcp-Name": "unexpected" })).status, 400);
+  assert.equal((await post(ready, { ...mirrored, "MCP-Protocol-Version": protocol })).status, 400);
+  const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { ...headers, "Mcp-Method": "tools/list" });
+  assert.ok(list.result.tools.length > 0);
 });
 
 test("experimental forwarding tools remain available only to an opted-in development server", async () => {
