@@ -251,7 +251,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
   const contexts = ["shopify_import", "product_drop", "domain", "style", "audience_capture", "replacement_flow", "generic"] as const;
   server.tool(
     "doomscrollr_prepare_user_questions",
-    "Prepare clear options/questions for the end user before taking an action. Use this when a DOOMSCROLLR workflow needs a human choice (for example products vs posts vs both, draft vs publish, domain choice, style direction, or missing required setup details). Return the questions to the user and wait for their answer before calling write tools.",
+    "Generate questions and options for choices such as import mode, publication status, domain or site style. Does not change account data.",
     {
       context: z.enum(inbox ? [...contexts, "inbox"] : contexts).describe("Workflow context for the decision prompt"),
       goal: z.string().optional().describe("What the user is trying to accomplish, in plain language"),
@@ -268,7 +268,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_create_world",
-    "Create a new DOOMSCROLLR account only when explicitly requested. Returns a sensitive API key and URL. To inspect an existing account, use doomscrollr_get_profile instead.",
+    "Create a new DOOMSCROLLR account. Requires explicit authorization and returns a sensitive API key and site URL.",
     {
       email: z.string().email().describe("Email address for the new account"),
       username: z.string().min(1).max(255).describe("Requested username for compatibility. The API assigns the final username from the email address."),
@@ -283,7 +283,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_get_profile",
-    "Get profile and stats — subscriber count, post count, product count, domain status, and settings. Use to check the current state of a DOOMSCROLLR.",
+    "Read the connected account profile, subscriber, post and product counts, domain status and settings.",
     {},
     async () => {
       const result = await client.getProfile();
@@ -293,7 +293,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_publish_post",
-    "Publish a link post to your DOOMSCROLLR. Share articles, products, events, or any URL with subscribers. DOOMSCROLLR tries to fetch/repair preview metadata before publishing and returns a clear diagnostic without creating the post if the source would render broken. Polymarket URLs automatically render as owned widget embeds; use doomscrollr_publish_polymarket_post when the user specifically asks for a Polymarket odds post. Set shoppable=true to show a buy button for product/commerce links.",
+    "Publish, schedule or draft a link post on DOOMSCROLLR. Published is the default. Supports product buy buttons and Polymarket embeds. A failed preview check returns a diagnostic without creating the post.",
     {
       url: z.string().url().describe("URL to share"),
       title: z.string().optional().describe("Post title"),
@@ -301,7 +301,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
       tags: z.string().optional().describe("Comma-separated tags"),
       status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status (default: published; scheduled when publish_at is supplied)"),
       publish_at: z.string().datetime().optional().describe("Future ISO 8601 datetime to schedule publication, e.g. 2026-05-01T17:00:00Z"),
-      shoppable: z.boolean().optional().describe("Show a buy button on this post. Use true for product/Shopify/commerce links when the user asks for buy buttons."),
+      shoppable: z.boolean().optional().describe("Whether the post displays a buy button."),
       allow_no_image: z.boolean().optional().describe("Advanced override: allow publishing even when DOOMSCROLLR cannot find a usable preview image/embed after server-side repair. Defaults to false to prevent broken posts."),
     },
     async ({ allow_no_image, ...params }) => {
@@ -325,7 +325,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_publish_polymarket_post",
-    "Publish a Polymarket market/event URL to your DOOMSCROLLR as an owned iframe embed. Use this when the user gives a Polymarket URL or asks to post betting/market odds; DOOMSCROLLR automatically renders it through the owned Polymarket widget instead of a plain link card.",
+    "Publish, schedule or draft a Polymarket market or event on DOOMSCROLLR as an embedded widget. Published is the default.",
     {
       url: z.string().url().describe("Polymarket event/market URL, e.g. https://polymarket.com/event/los-angeles-mayoral-election-117"),
       title: z.string().optional().describe("Optional post title"),
@@ -341,7 +341,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
             type: "text",
             text: JSON.stringify({
               error: "NOT_A_POLYMARKET_URL",
-              message: "Pass a polymarket.com market/event URL. For ordinary links, use doomscrollr_publish_post.",
+              message: "Expected a polymarket.com market or event URL.",
               url: params.url,
             }, null, 2),
           }],
@@ -358,7 +358,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_post_shopmy_products",
-    "Post ShopMy affiliate product recommendations to DOOMSCROLLR. Use after finding ShopMy product/affiliate URLs for gift guides, outfit edits, beauty routines, home finds, travel kits, or other influencer recommendations. DOOMSCROLLR crawls the final retail page for title/description/photo while preserving the ShopMy URL as the click target so affiliate commission attribution remains intact.",
+    "Create DOOMSCROLLR posts from ShopMy affiliate links. Retrieves product details from the retailer and preserves the original affiliate URL for commission attribution. Defaults to draft.",
     {
       products: z.array(z.object({
         url: z.string().url().describe("ShopMy affiliate/product URL to post"),
@@ -448,7 +448,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_update_subscriber",
     "Update an existing audience member by id, including tags, profile/contact fields, and UTM attribution.",
     {
-      id: z.number().describe("Subscriber id. Get this from doomscrollr_list_subscribers."),
+      id: z.number().describe("Subscriber id."),
       ...subscriberShape,
     },
     async ({ id, ...params }) => {
@@ -475,7 +475,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_export_audience_csv",
-    "Export audience members as CSV text. Supports the same search/tag/bounced filters as doomscrollr_list_subscribers.",
+    "Export audience contact details as CSV text, filtered by search, tag or bounce status.",
     {
       q: z.string().optional().describe("Search by email, name, username, or phone"),
       tag: z.string().optional().describe("Filter by exact tag name"),
@@ -513,7 +513,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_buy_domain",
-    "Start domain checkout only with explicit approval. Creates a payment intent and returns a checkout URL. After the user pays in a browser, the domain is registered and connected and the registrar sends a confirmation email. For availability alone use doomscrollr_search_domains.",
+    "Start domain checkout only with explicit approval. Creates a payment intent and returns a checkout URL. After the user pays in a browser, the domain is registered and connected and the registrar sends a confirmation email.",
     {
       domain: z.string().min(1).describe("Full domain to purchase, e.g. 'fridasfriends.com'"),
     },
@@ -598,7 +598,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_set_curation_theme",
-    "Set the AI curation theme used for imported content decisions. Pass null/empty text to clear it.",
+    "Set the curation theme for imported content. Null or empty text clears it.",
     {
       theme: z.string().max(5000).nullable().describe("Theme description, e.g. 'Cute English Cocker Spaniel photos; drop text-only images and ads.'"),
     },
@@ -610,7 +610,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_search_pinterest",
-    "Search public Pinterest pins by keyword without connecting a board. Use this to discover visual content ideas before posting anything.",
+    "Search public Pinterest pins by keyword without connecting a board or creating posts.",
     {
       query: z.string().min(1).max(255).describe("Pinterest search query, e.g. 'air cooled Porsche'"),
       limit: z.number().int().min(1).max(25).optional().describe("Maximum pins to return"),
@@ -625,11 +625,11 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_search_pinterest_and_post",
     {
       title: "Search Pinterest and Create Posts",
-      description: "Search public Pinterest and create image posts. Set status='draft' unless immediate publication is approved. For search without saving posts use doomscrollr_search_pinterest.",
+      description: "Search public Pinterest and create image posts. Drafts remain unpublished. Immediate publication requires approval.",
       inputSchema: {
         query: z.string().min(1).max(255).describe("Pinterest search query, e.g. 'air cooled Porsche'"),
         limit: z.number().int().min(1).max(10).optional().describe("Number of Pinterest results to turn into DOOMSCROLLR posts"),
-        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status. Use draft unless the user clearly asked to publish now."),
+        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status. Drafts are not public; immediate publication requires approval."),
         publish_at: z.string().datetime().optional().describe("Future ISO 8601 datetime for scheduled posts"),
         tags: z.string().optional().describe("Comma-separated tags, e.g. 'porsche,cars,air-cooled'"),
       },
@@ -644,7 +644,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_scrape_shopify_products",
-    "Scrape a public Shopify storefront product feed without creating anything. Pass a Shopify homepage, collection URL, or /products.json URL; compatible public product JSON feeds may work when they expose normal product fields. Returns normalized products, images, prices, variants, inventory hints, and source product URLs.",
+    "Preview products from a public Shopify homepage, collection, /products.json or compatible JSON feed. Returns product details, images, prices, variants, inventory hints and source URLs without creating records.",
     {
       url: z.string().url().describe("Public Shopify store, collection, products.json URL, or compatible product JSON feed, e.g. https://shop.example.com or https://shop.example.com/collections/shirts"),
       limit: z.number().int().min(1).max(100).optional().describe("Maximum products to return. Default 50."),
@@ -668,12 +668,12 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_import_shopify_products",
     {
       title: "Import Shopify Products",
-      description: "Scrape a public Shopify storefront product feed, or compatible public product JSON feed, and create DOOMSCROLLR products, feed posts, or both. This writes to DOOMSCROLLR. For a read-only preview, use doomscrollr_scrape_shopify_products. In mode='both', posts link to the new product detail page. Source URLs are retained in metadata and tool results.",
+      description: "Scrape a public Shopify storefront product feed, or compatible public product JSON feed, and create DOOMSCROLLR products, feed posts, or both. This writes to DOOMSCROLLR. In mode='both', posts link to the new product detail page. Source URLs are retained in metadata and tool results.",
       inputSchema: {
         url: z.string().url().describe("Public Shopify store, collection, products.json URL, or compatible product JSON feed"),
         mode: z.enum(["products", "posts", "both"]).describe("products = create DOOMSCROLLR products; posts = create feed posts linking to source Shopify products; both = do both"),
         limit: z.number().int().min(1).max(50).optional().describe("Maximum products to import. Default 20, max 50."),
-        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status when creating posts. Use draft unless the user clearly asked to publish now."),
+        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status when creating posts. Drafts are not public; immediate publication requires approval."),
         publish_at: z.string().datetime().optional().describe("Future ISO 8601 datetime for scheduled posts"),
         tags: z.string().optional().describe("Comma-separated tags to attach to created posts"),
         shoppable: z.boolean().optional().describe("When creating posts that link to source Shopify products, turn on the feed buy button."),
@@ -779,7 +779,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_connect_pinterest",
-    "Auto-post a public Pinterest board to this DOOMSCROLLR. Pass the board URL (like 'https://www.pinterest.com/user/my-board/'). Pins get imported within 15 minutes and new pins auto-post going forward. No OAuth or API keys needed — just needs the board to be public.",
+    "Connect a public Pinterest board by URL. Imports existing pins and automatically publishes new pins to the connected DOOMSCROLLR site.",
     {
       board_url: z.string().describe("Public Pinterest board URL, e.g. 'https://www.pinterest.com/fridasfriends/english-cocker-spaniels/'"),
     },
@@ -801,7 +801,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_disconnect_pinterest",
-    "Disconnect Pinterest integration(s). Pass integration_id to disconnect a specific board, or omit to disconnect all.",
+    "Disconnect a Pinterest board by integration ID. Omitting the ID disconnects all boards.",
     {
       integration_id: z.number().optional().describe("Specific integration to disconnect (from pinterest_status)"),
     },
@@ -813,7 +813,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_connect_instagram",
-    "Set up auto-cross-posting from an Instagram Business or Creator account to DOOMSCROLLR. Returns a Zapier setup URL the user MUST open in a browser to finish OAuth — this tool does not complete the connection on its own. After the user authorizes in Zapier, every new Instagram post will become a post in this DOOMSCROLLR. Tell the user to open the returned `setup_url` to finish.",
+    "Return a Zapier setup URL for Instagram Business or Creator accounts. Automatic posting to DOOMSCROLLR begins only after the user completes authorization in Zapier.",
     {},
     async () => {
       const result = await client.connectInstagram();
@@ -855,9 +855,9 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_disconnect_rss",
-    "Disconnect native RSS integration(s). Pass integration_id to disconnect a specific feed, or omit to disconnect all RSS feeds.",
+    "Disconnect an RSS feed by integration ID. Omitting the ID disconnects all RSS feeds.",
     {
-      integration_id: z.number().optional().describe("Specific RSS integration id from doomscrollr_rss_status"),
+      integration_id: z.number().optional().describe("Specific RSS integration ID"),
     },
     async ({ integration_id }) => {
       const result = await client.disconnectRss(integration_id);
@@ -867,7 +867,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_get_embed_code",
-    "Get the embeddable subscriber capture widget code. Paste into any website or app to start capturing subscribers.",
+    "Get the embeddable subscriber signup widget code for a website or app.",
     {},
     async () => {
       const result = await client.getEmbedCode();
@@ -879,7 +879,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_top_liked_posts",
     {
       title: "Show Top Liked Posts",
-      description: "Show which posts are getting the most likes over a recent time window. Use this for prompts like 'Tell me which posts are getting the most likes.'",
+      description: "List the most liked DOOMSCROLLR posts over a recent time window.",
       inputSchema: {
         limit: z.number().int().min(1).max(50).optional().describe("How many top posts to return"),
         days: z.number().int().min(1).max(3650).optional().describe("Lookback window in days; default 30"),
@@ -931,7 +931,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_apply_style_preset",
     {
       title: "Apply Site Style Preset",
-      description: "Apply a recognizable visual direction to DOOMSCROLLR settings. Use this for prompts like 'Update the styling of my DOOMSCROLLR to look like Skims.' Currently supports skims, brutalist, editorial, and minimal presets using existing editable settings.",
+      description: "Change DOOMSCROLLR site appearance using the skims, brutalist, editorial or minimal preset. Overwrites the corresponding appearance settings.",
       inputSchema: {
         preset: z.enum(["skims", "brutalist", "editorial", "minimal"]).describe("Style direction to apply"),
         cta_bar_text: z.string().max(500).optional().describe("Optional CTA bar text"),
@@ -1094,9 +1094,9 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_update_product",
-    "Update an existing product's title, description, price, inventory, or cover image. Only fields you pass are changed; omitted fields stay as they were. Use doomscrollr_list_products to find the id.",
+    "Update an existing product's title, description, price, inventory, or cover image. Omitted fields are unchanged.",
     {
-      id: z.number().describe("Product id. Get this from doomscrollr_list_products."),
+      id: z.number().describe("Product id."),
       title: z.string().optional().describe("New product name."),
       description: z.string().optional().describe("New product description."),
       price: z.number().min(0).optional().describe("New price in dollars (e.g. 29.99). Must be >= 0."),
@@ -1121,9 +1121,9 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_update_post",
-    "Update a post — change its title, description, publish status, tags, or shoppable buy-button state. Only fields you pass are changed; omitted fields stay as they were. Use doomscrollr_list_posts to find the id.",
+    "Update a post — change its title, description, publish status, tags, or shoppable buy-button state. Omitted fields are unchanged.",
     {
-      id: z.number().describe("Post id. Get this from doomscrollr_list_posts."),
+      id: z.number().describe("Post id."),
       title: z.string().optional().describe("New post title."),
       description: z.string().optional().describe("New post description / body text."),
       status: z.enum(["published", "draft", "scheduled"]).optional().describe("Set to published, draft, or scheduled."),
@@ -1139,7 +1139,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_delete_post",
-    "Delete a post by id. Irreversible. Use doomscrollr_list_posts to find the id.",
+    "Delete a post by id. Irreversible.",
     {
       id: z.number().describe("Post id"),
     },
@@ -1174,15 +1174,15 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_remove_subscriber",
-    "Remove a subscriber from the audience by id. Irreversible. Alias: doomscrollr_delete_subscriber.",
-    { id: z.number().describe("Subscriber id. Get this from doomscrollr_list_subscribers.") },
+    "Remove a subscriber from the audience by ID. Irreversible.",
+    { id: z.number().describe("Subscriber id.") },
     removeSubscriberHandler
   );
 
   server.tool(
     "doomscrollr_delete_subscriber",
-    "Delete a subscriber from the audience by id. Irreversible. Alias of doomscrollr_remove_subscriber — prefer this name for consistency with doomscrollr_delete_post / doomscrollr_delete_product.",
-    { id: z.number().describe("Subscriber id. Get this from doomscrollr_list_subscribers.") },
+    "Delete a subscriber from the audience by ID. Irreversible.",
+    { id: z.number().describe("Subscriber id.") },
     removeSubscriberHandler
   );
 
@@ -1191,7 +1191,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_bulk_update_posts",
     "Bulk update up to 100 posts by id. Can publish or schedule posts, restrict access to subscribers or make posts public, change tags and update buy buttons.",
     {
-      ids: z.array(z.number()).min(1).max(100).describe("Post ids from doomscrollr_list_posts"),
+      ids: z.array(z.number()).min(1).max(100).describe("Post IDs"),
       title: z.string().optional().describe("Shared replacement title for all selected posts"),
       description: z.string().optional().describe("Shared replacement description for all selected posts"),
       status: z.enum(["published", "draft", "scheduled"]).optional().describe("Set all selected posts to this status"),
@@ -1210,7 +1210,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_bulk_delete_posts",
-    "Bulk delete up to 100 posts by id. Irreversible; use doomscrollr_list_posts first.",
+    "Bulk delete up to 100 posts by id. Irreversible.",
     { ids: z.array(z.number()).min(1).max(100).describe("Post ids to delete") },
     async ({ ids }) => {
       const result = await client.bulkDeletePosts(ids);
@@ -1222,7 +1222,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_bulk_update_subscribers",
     "Bulk update up to 500 audience members by id. Supports bounced/unsubscribed/spam flags and tag replace/append/remove.",
     {
-      ids: z.array(z.number()).min(1).max(500).describe("Subscriber ids from doomscrollr_list_subscribers"),
+      ids: z.array(z.number()).min(1).max(500).describe("Subscriber IDs"),
       tags: z.string().optional().describe("Comma-separated tags"),
       tag_mode: z.enum(["replace", "append", "remove"]).optional().describe("How to apply tags; default replace"),
       bounced: z.boolean().optional().describe("Set bounced flag"),
@@ -1237,7 +1237,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
 
   server.tool(
     "doomscrollr_bulk_delete_subscribers",
-    "Bulk delete up to 500 audience members by id. Irreversible; use doomscrollr_list_subscribers first.",
+    "Bulk delete up to 500 audience members by id. Irreversible.",
     { ids: z.array(z.number()).min(1).max(500).describe("Subscriber ids to delete") },
     async ({ ids }) => {
       const result = await client.bulkDeleteSubscribers(ids);
@@ -1249,7 +1249,7 @@ export function createServer(apiKey: string, baseUrl?: string, { inbox = false }
     "doomscrollr_bulk_update_products",
     "Bulk update up to 100 products by id. Supports simple maintenance fields: price, inventory, shipping, and cover image.",
     {
-      ids: z.array(z.number()).min(1).max(100).describe("Product ids from doomscrollr_list_products"),
+      ids: z.array(z.number()).min(1).max(100).describe("Product IDs"),
       price: z.number().min(0).optional().describe("Shared replacement price"),
       inventory_count: z.number().int().min(0).optional().describe("Shared replacement inventory count"),
       shipping_required: z.boolean().optional().describe("Set shipping required"),
@@ -1763,7 +1763,7 @@ function registerImportTool(
         url: z.string().url().describe(platform.inputDescription),
         mode: z.enum(["products", "posts", "both"]).describe("products = create DOOMSCROLLR products; posts = create feed posts linking to source products; both = do both"),
         limit: z.number().int().min(1).max(50).optional().describe("Maximum products to import. Default 20, max 50."),
-        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status when creating posts. Use draft unless the user clearly asked to publish now."),
+        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status when creating posts. Drafts are not public; immediate publication requires approval."),
         publish_at: z.string().datetime().optional().describe("Future ISO 8601 datetime for scheduled posts"),
         tags: z.string().optional().describe("Comma-separated tags to attach to created posts"),
         shoppable: z.boolean().optional().describe("When creating posts, turn on the feed buy button."),
@@ -1820,7 +1820,7 @@ function registerUnifiedTools(server: McpServer, client: DoomscrollrClient) {
         url: z.string().url().describe("Public storefront, collection, or product URL on a supported platform"),
         mode: z.enum(["products", "posts", "both"]).describe("products = create DOOMSCROLLR products; posts = create feed posts linking to source products; both = do both"),
         limit: z.number().int().min(1).max(50).optional().describe("Maximum products to import. Default 20, max 50."),
-        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status when creating posts. Use draft unless the user clearly asked to publish now."),
+        status: z.enum(["published", "draft", "scheduled"]).optional().describe("Post status when creating posts. Drafts are not public; immediate publication requires approval."),
         publish_at: z.string().datetime().optional().describe("Future ISO 8601 datetime for scheduled posts"),
         tags: z.string().optional().describe("Comma-separated tags to attach to created posts"),
         shoppable: z.boolean().optional().describe("When creating posts, turn on the feed buy button."),

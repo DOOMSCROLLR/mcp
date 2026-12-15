@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+
+- Describe each tool and its side effects without directing model behavior or referring to other tools. The 73 released tool names and operations are unchanged.
+
 ## 1.1.4
 
 - `POST /api/v1/oauth/credentials` can be locked to this server with `OAUTH_CREDENTIALS_SHARED_SECRET`. When set, the authorize password exchange sends `X-Doomscrollr-OAuth-Internal`.

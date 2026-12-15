@@ -189,6 +189,8 @@ test("directory copy and actual tools disclose actions without redirecting compe
   assert.deepEqual(tools.map(t => t.name).sort(), catalog.tools.map(t => t.name));
   for (const tool of tools) {
     assert.equal(tool.description, catalog.tools.find(t => t.name === tool.name).description);
+    const descriptions = [tool.description, JSON.stringify(tool.inputSchema)].join(" ");
+    assert.doesNotMatch(descriptions, /\bdoomscrollr_\w+|tell the user|before calling|use this (?:when|for)|wait for their answer/i, tool.name);
     if (tool.name.startsWith("doomscrollr_build_")) {
       assert.match(tool.description, /Only changes the connected DOOMSCROLLR site/);
       assert.doesNotMatch(tool.description, /Shopify|Linktree|Substack|Komi|Patreon/i);
