@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { app } from "../dist/http.js";
 import { PROTOCOL, ENDPOINT } from "../dist/metadata.js";
+import { POSTS_AUTHORIZE_PATH } from "../dist/oauth.js";
 
 const file = path => readFileSync(new URL(`../openai/${path}`, import.meta.url));
 const plugin = JSON.parse(file(".codex-plugin/plugin.json"));
 const config = JSON.parse(file(plugin.mcpServers));
 const remote = config.mcpServers.doomscrollr;
-const auth = remote.extensions["com.openai"].auth;
 const review = plugin.extensions["com.openai"].review;
 const tools = ["doomscrollr_list_posts", "doomscrollr_top_liked_posts"];
 
@@ -26,10 +26,10 @@ test("OpenAI package identifies the existing listing, remote and review cases", 
   assert.equal(icon.readUInt32BE(16), icon.readUInt32BE(20));
   assert.ok(icon.readUInt32BE(16) >= 48);
   assert.deepEqual(file(plugin.interface.composerIcon), icon);
-  assert.equal(Object.keys(config.mcpServers).length, 1);
-  assert.equal(remote.url, ENDPOINT);
-  assert.equal(auth.type, "oauth");
-  assert.equal(auth.client.mode, "dcr");
+  // The existing app owns authentication. A ZIP override blocks draft creation.
+  assert.deepEqual(config, { mcpServers: { doomscrollr: { url: ENDPOINT } } });
+  assert.equal(plugin.extensions["com.openai"].auth, undefined);
+  assert.equal(plugin.auth, undefined);
   assert.equal(review.commerce, false);
   assert.equal(review.test_cases.positive.length, 5);
   assert.equal(review.test_cases.negative.length, 3);
@@ -62,13 +62,10 @@ test("OpenAI OAuth grants only post summaries and likes across protocols and ref
   const server = app.listen(0, "127.0.0.1");
   t.after(() => { server.close(); server.closeAllConnections(); });
   await once(server, "listening");
-  const local = url => {
-    assert.equal(new URL(url).origin, new URL(ENDPOINT).origin);
-    return `http://127.0.0.1:${server.address().port}${new URL(url).pathname}`;
-  };
-  const form = (url, data) => localFetch(local(url), { method: "POST", body: new URLSearchParams(data) });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const form = (path, data) => localFetch(origin + path, { method: "POST", body: new URLSearchParams(data) });
   const redirect_uri = "https://chatgpt.com/connector_platform_oauth_redirect";
-  const registration = await localFetch(local(auth.registrationUrl), {
+  const registration = await localFetch(`${origin}/oauth/register`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ client_name: "ChatGPT", redirect_uris: [redirect_uri] }),
   });
@@ -79,17 +76,17 @@ test("OpenAI OAuth grants only post summaries and likes across protocols and ref
     client_id, redirect_uri, response_type: "code", state: "fixture", scope: "mcp",
     code_challenge_method: "S256", code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
   };
-  const consent = await localFetch(`${local(auth.authorizationUrl)}?${new URLSearchParams(params)}`);
+  const consent = await localFetch(`${origin}${POSTS_AUTHORIZE_PATH}?${new URLSearchParams(params)}`);
   const html = await consent.text();
   assert.match(html, /Read-only access/);
   assert.match(html, /action="\/oauth\/authorize\/posts"/);
   assert.doesNotMatch(html, /payment intent/);
-  const redirect = await form(auth.authorizationUrl, { ...params, email: "demo@example.test", password: "fixture" });
+  const redirect = await form(POSTS_AUTHORIZE_PATH, { ...params, email: "demo@example.test", password: "fixture" });
   const code = decodeURIComponent((await redirect.text()).match(/[?&]code=([^&"]+)/)[1]);
-  const grant = await form(auth.tokenUrl, { grant_type: "authorization_code", code, client_id, redirect_uri, code_verifier });
+  const grant = await form("/oauth/token", { grant_type: "authorization_code", code, client_id, redirect_uri, code_verifier });
   const { access_token, refresh_token } = await grant.json();
   assert.ok(access_token && refresh_token);
-  const refreshed = await form(auth.tokenUrl, { grant_type: "refresh_token", client_id, refresh_token });
+  const refreshed = await form("/oauth/token", { grant_type: "refresh_token", client_id, refresh_token });
   const renewed = (await refreshed.json()).access_token;
   assert.ok(renewed);
 
@@ -101,7 +98,7 @@ test("OpenAI OAuth grants only post summaries and likes across protocols and ref
       if (args.name) headers["Mcp-Name"] = args.name;
       args = { ...args, _meta: { "io.modelcontextprotocol/protocolVersion": PROTOCOL, "io.modelcontextprotocol/clientCapabilities": {} } };
     }
-    const res = await localFetch(local(remote.url), {
+    const res = await localFetch(origin + new URL(remote.url).pathname, {
       method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: args }),
     });
     return res.json();

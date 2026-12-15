@@ -1,20 +1,7 @@
 {
   "mcpServers": {
     "doomscrollr": {
-      "url": "https://mcp.doomscrollr.com/mcp",
-      "extensions": {
-        "com.openai": {
-          "auth": {
-            "type": "oauth",
-            "authorizationUrl": "https://mcp.doomscrollr.com/oauth/authorize/posts",
-            "tokenUrl": "https://mcp.doomscrollr.com/oauth/token",
-            "registrationUrl": "https://mcp.doomscrollr.com/oauth/register",
-            "client": {
-              "mode": "dcr"
-            }
-          }
-        }
-      }
+      "url": "https://mcp.doomscrollr.com/mcp"
     }
   }
 }
