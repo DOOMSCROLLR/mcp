@@ -321,7 +321,7 @@ export function renderLandingPage(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(TITLE)}</title>
 <meta name="description" content="${escapeHtml(DESCRIPTION)}" />
-<meta name="keywords" content="MCP, Model Context Protocol, Claude connector, Claude Code, ChatGPT Apps, Cursor, Windsurf, Cline, OpenClaw, ClawHub, Smithery, n8n, REST API, TypeScript SDK, vibe coding, owned audience, owned website, publishing, subscribers, storefronts, DOOMSCROLLR" />
+<meta name="keywords" content="MCP, Model Context Protocol, Claude connector, Claude Code, ChatGPT Apps, Cursor, Windsurf, Cline, OpenClaw, ClawHub, n8n, REST API, TypeScript SDK, vibe coding, owned audience, owned website, publishing, subscribers, storefronts, DOOMSCROLLR" />
 <link rel="canonical" href="https://mcp.doomscrollr.com/" />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://mcp.doomscrollr.com/" />
@@ -447,7 +447,7 @@ ${jsonLd()}
         <a class="badge" href="https://www.npmjs.com/package/${PACKAGE}">MCP npm</a>
         <a class="badge" href="https://clawhub.ai/aaayersss/doomscrollr">ClawHub</a>
         <a class="badge" href="https://www.npmjs.com/package/@doomscrollr/n8n-nodes-doomscrollr">n8n community node</a>
-        <a class="badge" href="https://smithery.ai/servers/doomscrollr/mcp">Smithery</a>
+        <a class="badge" href="https://claude.ai/directory/doomscrollr">Claude directory</a>
         <a class="badge" href="https://doomscrollr.com/openapi.json?utm_source=mcp_landing&utm_medium=hero_badge&utm_campaign=developer_funnel&utm_content=openapi">OpenAPI</a>
         <a class="badge" href="${FACTS_URI}">Product facts (JSON)</a>
       </div>
@@ -522,7 +522,7 @@ ${TOOL_SCOPE}
 - Read-only product facts (web or MCP resources/read): ${FACTS_URI}
 
 ## Integration links
-- Smithery: https://smithery.ai/servers/doomscrollr/mcp
+- Claude directory: https://claude.ai/directory/doomscrollr
 - OpenClaw / ClawHub skill: https://clawhub.ai/aaayersss/doomscrollr
 - n8n community node: https://www.npmjs.com/package/@doomscrollr/n8n-nodes-doomscrollr
 - MCP npm server: https://www.npmjs.com/package/@doomscrollr/mcp-server

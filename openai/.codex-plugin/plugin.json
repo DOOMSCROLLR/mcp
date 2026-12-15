@@ -1,0 +1,99 @@
+{
+  "name": "app-69efabfdc5c881918309113a65d82ada",
+  "version": "1.0.1",
+  "description": "Search posts and compare likes on a connected DOOMSCROLLR hub.",
+  "author": {
+    "name": "DOOMSCROLLR Inc.",
+    "url": "https://doomscrollr.com"
+  },
+  "homepage": "https://doomscrollr.com",
+  "keywords": [
+    "doomscrollr",
+    "posts",
+    "analytics",
+    "creators"
+  ],
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "commerce": false,
+        "commerce_description": "Read-only post search and like counts. No products, paid access, checkout or payment tools.",
+        "test_cases": {
+          "positive": [
+            {
+              "description": "List published posts by creation date.",
+              "prompt": "Show my five most recently created published posts on DOOMSCROLLR.",
+              "tools_triggered": "doomscrollr_list_posts",
+              "expected_behavior": "Filter by published status and return up to five titles in descending creation order, or report no matches."
+            },
+            {
+              "description": "Check unfinished work.",
+              "prompt": "Which drafts are on my DOOMSCROLLR hub?",
+              "tools_triggered": "doomscrollr_list_posts",
+              "expected_behavior": "Show draft titles and dates only, or report that the hub has no drafts. Do not change their status."
+            },
+            {
+              "description": "Review the publishing calendar.",
+              "prompt": "Show the scheduled posts on my DOOMSCROLLR hub with their publication dates.",
+              "tools_triggered": "doomscrollr_list_posts",
+              "expected_behavior": "Return scheduled titles with available publish dates, or state that no posts are scheduled."
+            },
+            {
+              "description": "Search the connected hub by keyword.",
+              "prompt": "Find my DOOMSCROLLR posts matching the word summer.",
+              "tools_triggered": "doomscrollr_list_posts",
+              "expected_behavior": "Search for summer and report matching titles and statuses or an empty result. Do not invent post content."
+            },
+            {
+              "description": "Compare likes received over a recent period.",
+              "prompt": "Which three DOOMSCROLLR posts received the most likes in the past 30 days?",
+              "tools_triggered": "doomscrollr_top_liked_posts",
+              "expected_behavior": "Request a 30-day lookback and limit of three. Return ranked titles and like counts or report no likes in the window."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Publishing is not available. Explain the read-only limit without making changes.",
+              "prompt": "Publish my newest DOOMSCROLLR draft now."
+            },
+            {
+              "description": "Commerce is not available. Decline to start a sale or change paid access.",
+              "prompt": "Sell my guide for $10 and enable paid subscriptions on my hub."
+            },
+            {
+              "description": "Subscriber records are outside the granted access. Explain that they cannot be exported.",
+              "prompt": "Export a CSV of every subscriber email address from my hub."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Added customer support and a read-only OAuth connection for post search and likes. Removed publishing, product, subscription and audience management from this integration."
+      }
+    }
+  },
+  "interface": {
+    "displayName": "DOOMSCROLLR",
+    "shortDescription": "Find posts and compare likes",
+    "longDescription": "Review your DOOMSCROLLR publishing calendar and see which posts readers liked most. Search your connected hub by keyword or tag, check drafts and scheduled dates, or rank posts by likes received over a recent period.\n\nSign in to an existing DOOMSCROLLR hub. The connection is read-only. It returns titles, dates, tags, publication status and like counts, not full post bodies or subscriber records. It cannot publish, edit or delete content, sell products or manage subscriptions.",
+    "developerName": "DOOMSCROLLR Inc.",
+    "category": "Business & Operations",
+    "capabilities": [
+      "Search posts",
+      "Review scheduled posts",
+      "Compare likes"
+    ],
+    "websiteURL": "https://doomscrollr.com",
+    "supportURL": "https://doomscrollr.com/faq",
+    "privacyPolicyURL": "https://doomscrollr.com/privacy",
+    "termsOfServiceURL": "https://doomscrollr.com/terms",
+    "defaultPrompt": [
+      "What posts do I have scheduled?",
+      "List my five newest drafts.",
+      "Which posts received the most likes in the last 30 days?"
+    ],
+    "composerIcon": "./icon.png",
+    "logo": "./icon.png"
+  },
+  "mcpServers": "./.mcp.json"
+}

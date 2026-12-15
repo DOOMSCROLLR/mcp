@@ -9,6 +9,7 @@ import { isJSONRPCNotification, isJSONRPCRequest } from "@modelcontextprotocol/s
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
 import { createServer } from "./server.js";
+import { createPostsServer } from "./posts-server.js";
 import { AI_CATALOG, CARD_TYPE, PROTOCOL, SERVER_CARD } from "./metadata.js";
 import { complete, isModern, validateOrDiscover } from "./protocol.js";
 import { renderLandingPage, LLMS_TXT, DISCOVERY_JSON } from "./landing.js";
@@ -16,10 +17,11 @@ import {
   authorizationServerMetadata,
   completeAuthorize,
   exchangeToken,
+  POSTS_AUTHORIZE_PATH,
   protectedResourceMetadata,
   registerOAuthClient,
   renderAuthorizePage,
-  resolveDoomscrollrApiKeyFromBearer,
+  resolveMcpAccess,
 } from "./oauth.js";
 
 // Generated from the actual tool registrations by npm run build. A stale hand-written
@@ -160,11 +162,12 @@ app.post("/oauth/register", (req, res) => {
   registerOAuthClient(req, res);
 });
 
-app.get("/oauth/authorize", (req, res) => {
+const authorizePaths = ["/oauth/authorize", POSTS_AUTHORIZE_PATH];
+app.get(authorizePaths, (req, res) => {
   renderAuthorizePage(req, res);
 });
 
-app.post("/oauth/authorize", express.urlencoded({ extended: false }), (req, res) => {
+app.post(authorizePaths, express.urlencoded({ extended: false }), (req, res) => {
   completeAuthorize(req, res, baseUrl).catch((error) => {
     console.error("OAuth authorize error:", error);
     if (!res.headersSent) {
@@ -209,15 +212,17 @@ app.delete("/mcp", (_req, res) => {
 
 app.post("/mcp", async (req, res) => {
   const bearerToken = extractBearerToken(req.header("authorization"));
-  const apiKey = bearerToken ? resolveDoomscrollrApiKeyFromBearer(bearerToken) : null;
+  const access = bearerToken ? resolveMcpAccess(bearerToken) : null;
 
-  if (!apiKey) {
+  if (!access?.apiKey) {
     return unauthorized(res);
   }
 
+  const { apiKey, postsOnly } = access;
+  const makeServer = postsOnly ? createPostsServer : createServer;
   const message: unknown = req.body;
   if (isJSONRPCRequest(message)) {
-    const reply = validateOrDiscover(message, req.headers);
+    const reply = validateOrDiscover(message, req.headers, postsOnly);
     if (reply) {
       const status = "error" in reply ? (reply.error.code === -32601 ? 404 : 400) : 200;
       if (status === 200) res.set("MCP-Protocol-Version", PROTOCOL);
@@ -226,13 +231,13 @@ app.post("/mcp", async (req, res) => {
     if (isModern(message, req.headers)) {
       // One JSON response per request. SDK 1.x's HTTP binding rejects new
       // version headers, so only use its RPC handlers for the modern binding.
-      const server = createServer(apiKey, baseUrl);
+      const server = makeServer(apiKey, baseUrl);
       const transport: Transport = {
         async start() {},
         async close() { transport.onclose?.(); },
         async send(response) {
           if (!res.destroyed && !res.headersSent && "id" in response) {
-            res.set("MCP-Protocol-Version", PROTOCOL).json(complete(message, response));
+            res.set("MCP-Protocol-Version", PROTOCOL).json(complete(message, response, postsOnly));
           }
         },
       };
@@ -257,7 +262,7 @@ app.post("/mcp", async (req, res) => {
     }
   }
 
-  const server = createServer(apiKey, baseUrl);
+  const server = makeServer(apiKey, baseUrl);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

@@ -4,7 +4,7 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS, isJSONRPCRequest,
   type JSONRPCMessage, type JSONRPCRequest, type RequestId,
 } from "@modelcontextprotocol/sdk/types.js";
-import { FACTS_URI, HTTP_VERSIONS, PROTOCOL, SERVER_INFO } from "./metadata.js";
+import { FACTS_URI, HTTP_VERSIONS, POSTS_INFO, PROTOCOL, SERVER_INFO } from "./metadata.js";
 
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities";
@@ -12,6 +12,7 @@ const INFO_KEY = "io.modelcontextprotocol/serverInfo";
 const LISTS = new Set(["tools/list", "resources/list", "resources/templates/list", "prompts/list"]);
 const METHODS = new Set([...LISTS, "tools/call", "resources/read", "prompts/get", "ping"]);
 const PUBLIC_HINT = { ttlMs: 300_000, cacheScope: "public" };
+const PRIVATE_HINT = { ttlMs: 0, cacheScope: "private" };
 
 export function isModern(request: JSONRPCRequest, headers?: IncomingHttpHeaders) {
   const version = headers?.["mcp-protocol-version"];
@@ -31,7 +32,7 @@ function matchesName(header: string | string[] | undefined, value: unknown) {
 
 // SDK 1.x only understands handshake-era HTTP. Validate the modern envelope before
 // dispatching the original body to the same SDK tool/resource/prompt handlers.
-export function validateOrDiscover(request: JSONRPCRequest, headers?: IncomingHttpHeaders): JSONRPCMessage | null {
+export function validateOrDiscover(request: JSONRPCRequest, headers?: IncomingHttpHeaders, postsOnly = false): JSONRPCMessage | null {
   const { id, method, params } = request;
   const fail = (code: number, message: string, data?: unknown): JSONRPCMessage =>
     ({ jsonrpc: "2.0", id, error: { code, message, data } });
@@ -66,8 +67,9 @@ export function validateOrDiscover(request: JSONRPCRequest, headers?: IncomingHt
       jsonrpc: "2.0", id,
       result: {
         resultType: "complete", supportedVersions: supported,
-        capabilities: { tools: {}, resources: {}, prompts: {} },
-        _meta: { [INFO_KEY]: SERVER_INFO }, ...PUBLIC_HINT,
+        capabilities: postsOnly ? { tools: {} } : { tools: {}, resources: {}, prompts: {} },
+        _meta: { [INFO_KEY]: postsOnly ? POSTS_INFO : SERVER_INFO },
+        ...(postsOnly ? PRIVATE_HINT : PUBLIC_HINT),
       },
     };
   }
@@ -75,15 +77,16 @@ export function validateOrDiscover(request: JSONRPCRequest, headers?: IncomingHt
   return null;
 }
 
-export function complete(request: JSONRPCRequest, message: JSONRPCMessage): JSONRPCMessage {
+export function complete(request: JSONRPCRequest, message: JSONRPCMessage, postsOnly = false): JSONRPCMessage {
   if (!("result" in message)) return message;
   const result = message.result;
-  const hints = LISTS.has(request.method) || (request.method === "resources/read" && request.params?.uri === FACTS_URI)
+  const hints = postsOnly ? PRIVATE_HINT
+    : LISTS.has(request.method) || (request.method === "resources/read" && request.params?.uri === FACTS_URI)
     ? PUBLIC_HINT
-    : request.method === "resources/read" ? { ttlMs: 0, cacheScope: "private" } : {};
+    : request.method === "resources/read" ? PRIVATE_HINT : {};
   return {
     ...message,
-    result: { ...result, resultType: "complete", _meta: { ...result._meta, [INFO_KEY]: SERVER_INFO }, ...hints },
+    result: { ...result, resultType: "complete", _meta: { ...result._meta, [INFO_KEY]: postsOnly ? POSTS_INFO : SERVER_INFO }, ...hints },
   };
 }
 

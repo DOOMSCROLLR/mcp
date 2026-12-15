@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.7
+
+- Add an opt-in read-only OAuth connection for post search and like rankings. Full-access integrations keep the existing tool catalog.
+- Replace the retired Smithery link with the published Claude directory listing.
+
 ## 1.1.6
 
 - Accept legacy MCP notifications with a matching `Mcp-Method` header, including `notifications/initialized` during directory review.

@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
-import { TOOL_SCOPE } from "./metadata.js";
+import { POSTS_INFO, TOOL_SCOPE } from "./metadata.js";
 
 const DEFAULT_ISSUER = "https://mcp.doomscrollr.com";
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
@@ -35,6 +35,7 @@ const BRAND_NAME_PATTERN = /\b(chatgpt|openai|claude|anthropic|cursor|vscode|git
 type TokenPayload = {
   type: "code" | "access" | "refresh";
   apiKey: string;
+  postsOnly?: boolean;
   exp: number;
   clientId?: string;
   redirectUri?: string;
@@ -402,14 +403,19 @@ async function exchangeDoomscrollrCredentials(email: string, password: string, u
   }
 }
 
-export function resolveDoomscrollrApiKeyFromBearer(token: string): string | null {
+export function resolveMcpAccess(token: string) {
   const oauthAccess = readOAuthToken(token, "access");
-  if (oauthAccess) return oauthAccess.apiKey;
+  if (oauthAccess) return { apiKey: oauthAccess.apiKey, postsOnly: oauthAccess.postsOnly === true };
   // Never reinterpret an expired/invalid OAuth token, refresh token or code as an API key.
   if (token.startsWith("dso_") || /^ds[cr]_[^.]+\.[^.]+\.[^.]+$/.test(token)) return null;
 
   // Preserve the original direct Bearer API-key behavior for Claude/Cursor/etc.
-  return token;
+  return { apiKey: token, postsOnly: false };
+}
+
+export function resolveDoomscrollrApiKeyFromBearer(token: string): string | null {
+  const access = resolveMcpAccess(token);
+  return access && !access.postsOnly ? access.apiKey : null;
 }
 
 export function protectedResourceMetadata(req: Request) {
@@ -580,6 +586,12 @@ function resolveAuthorizeClient(req: Request): { client: RegisteredClient; redir
   return { client, redirectUri: matched, redirectUrl: parsedRedirect.url };
 }
 
+export const POSTS_AUTHORIZE_PATH = "/oauth/authorize/posts";
+
+function postsOnlyConsent(req: Request) {
+  return req.path?.toLowerCase().replace(/\/$/, "") === POSTS_AUTHORIZE_PATH;
+}
+
 export function renderAuthorizePage(req: Request, res: Response, errorMessage?: string) {
   const requestError = authorizeRequestError(req);
   if (requestError) {
@@ -650,7 +662,7 @@ export function renderAuthorizePage(req: Request, res: Response, errorMessage?: 
   <main>
     <h1>Authorize DOOMSCROLLR MCP</h1>
     <p><strong>${htmlEscape(resolved.client.clientName)}</strong> wants permission to call the DOOMSCROLLR MCP server on your behalf.</p>
-    <p>${htmlEscape(TOOL_SCOPE)}</p>
+    <p>${htmlEscape(postsOnlyConsent(req) ? POSTS_INFO.description : TOOL_SCOPE)}</p>
     ${errorMessage ? `<p class="error">${htmlEscape(errorMessage)}</p>` : ""}
     <dl>
       <dt>Application</dt>
@@ -661,7 +673,7 @@ export function renderAuthorizePage(req: Request, res: Response, errorMessage?: 
       <dd>${htmlEscape(resolved.redirectUri)}</dd>
     </dl>
     ${warning}
-    <form method="post" action="/oauth/authorize" autocomplete="off" target="_top">
+    <form method="post" action="${postsOnlyConsent(req) ? POSTS_AUTHORIZE_PATH : "/oauth/authorize"}" autocomplete="off" target="_top">
       ${hidden}
       <label for="email">DOOMSCROLLR email</label>
       <input id="email" name="email" type="email" autocomplete="username" autofocus>
@@ -784,6 +796,7 @@ export async function completeAuthorize(req: Request, res: Response, baseUrl: st
   const code = oauthToken("dsc", {
     type: "code",
     apiKey,
+    postsOnly: postsOnlyConsent(req),
     clientId,
     redirectUri: resolved.redirectUri,
     codeChallenge,
@@ -824,7 +837,7 @@ export function exchangeToken(req: Request, res: Response) {
       return res.status(400).json({ error: "invalid_grant", error_description: "client_id mismatch" });
     }
 
-    return issueAccessToken(res, payload.apiKey, false, payload.clientId);
+    return issueAccessToken(res, payload, false);
   }
 
   if (grantType !== "authorization_code") {
@@ -855,14 +868,17 @@ export function exchangeToken(req: Request, res: Response) {
     return res.status(400).json({ error: "invalid_grant", error_description: "PKCE verification failed" });
   }
 
-  return issueAccessToken(res, payload.apiKey, true, payload.clientId);
+  return issueAccessToken(res, payload, true);
 }
 
-function issueAccessToken(res: Response, apiKey: string, includeRefreshToken: boolean, clientId?: string) {
+function issueAccessToken(res: Response, grant: TokenPayload, includeRefreshToken: boolean) {
+  // The consented access travels with the sealed grant, including on refresh.
+  const { apiKey, clientId, postsOnly } = grant;
   const accessToken = oauthToken("dso", {
     type: "access",
     apiKey,
     clientId,
+    postsOnly,
     exp: nowSeconds() + ACCESS_TOKEN_TTL_SECONDS,
   });
 
@@ -878,6 +894,7 @@ function issueAccessToken(res: Response, apiKey: string, includeRefreshToken: bo
       type: "refresh",
       apiKey,
       clientId,
+      postsOnly,
       exp: nowSeconds() + REFRESH_TOKEN_TTL_SECONDS,
     });
   }

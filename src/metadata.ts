@@ -33,6 +33,10 @@ export const SERVER_INFO = {
   websiteUrl: "https://mcp.doomscrollr.com",
 };
 export const LEGACY_INFO = { ...SERVER_INFO, name: "doomscrollr" };
+export const POSTS_INFO = {
+  ...SERVER_INFO,
+  description: "Read-only access to post titles, tags, publication status, dates and like counts on the selected DOOMSCROLLR hub, including drafts and scheduled posts. No publishing, account changes, purchases or subscriber access.",
+};
 
 // SEP-2127: only identity and connection details belong in a public Server Card.
 export const CARD_TYPE = "application/mcp-server-card+json";
