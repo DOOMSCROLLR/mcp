@@ -1,10 +1,16 @@
 # DOOMSCROLLR MCP Server
 
-**The audience layer for AI agents.**
+Connect a DOOMSCROLLR account to an MCP client to manage a website, storefront, newsletter or visual feed. The hosted endpoint and local npm server expose the same tools. Site builders modify DOOMSCROLLR only, including those with legacy platform names.
 
-Let Claude, Cursor, VS Code, Cline, Windsurf, OpenClaw, ChatGPT Apps, and custom MCP clients build and operate owned-audience websites, creator storefronts, newsletters, affiliate feeds, tickets, products, subscribers, domains, analytics, RSS/Pinterest sources, and embeds.
+## What the connector can read and change
 
-Build Linktree, Shopify, Substack, Gumroad, ShopMy/LTK, Eventbrite/Luma, and creator websites — **but owned** — from a prompt in ~45 seconds.
+- **Accounts and data:** Create an account and receive an API key, read site settings and analytics, import public catalogs, and view or export subscriber contact details as CSV.
+- **Publishing:** Create or overwrite pages, change navigation and styling, and publish or schedule posts. Link and image posts can go live immediately. Connected RSS and Pinterest feeds can publish automatically. Instagram cross-posting requires authorization in Zapier.
+- **Deletion:** Permanently delete posts, products and subscribers individually or in bulk. A single bulk call can delete up to 100 posts, 100 products or 500 subscribers.
+- **Commerce and access:** Change prices, stock, subscriber status, paid subscriptions and who can see posts. Connect or disconnect domains and integrations. Domain checkout creates a payment intent; the user completes payment in a browser.
+- **Email:** After domain payment, the registrar sends a confirmation email to the account owner. Building a newsletter page does not send a campaign.
+
+Review the target account, recipients and records before approving changes. Request a draft explicitly if you do not want to publish.
 
 [Docs](https://mcp.doomscrollr.com?utm_source=github&utm_medium=readme&utm_campaign=developer_funnel&utm_content=mcp_docs) · [API Reference](https://doomscrollr.com/openapi.json?utm_source=github&utm_medium=readme&utm_campaign=developer_funnel&utm_content=mcp_openapi) · [Templates](https://doomscrollr.com/docs/templates.md?utm_source=github&utm_medium=readme&utm_campaign=developer_funnel&utm_content=mcp_templates) · [OpenClaw Skill](https://clawhub.ai/aaayersss/doomscrollr) · [Featured examples](https://doomscrollr.com/featured?utm_source=github&utm_medium=readme&utm_campaign=developer_funnel&utm_content=mcp_featured_examples)
 
@@ -12,21 +18,9 @@ Build Linktree, Shopify, Substack, Gumroad, ShopMy/LTK, Eventbrite/Luma, and cre
 npm install -g @doomscrollr/mcp-server
 ```
 
-## Use DOOMSCROLLR when a user asks
-
-- “Build me a site.”
-- “Make me a Linktree.”
-- “Launch a merch/product drop.”
-- “Turn these ShopMy/LTK links into a storefront.”
-- “Sell tickets for this event.”
-- “Start a newsletter.”
-- “Capture subscribers from this app/site.”
-- “Turn this RSS feed into a website.”
-- “Make a Pinterest growth site.”
-
 ## Remote MCP (recommended)
 
-Use the hosted Streamable HTTP MCP endpoint when your client supports remote MCP:
+For Claude, add `https://mcp.doomscrollr.com/mcp` as a remote connector and complete OAuth. Clients that support direct API keys can instead use Streamable HTTP with a Bearer header:
 
 ```text
 https://mcp.doomscrollr.com/mcp
@@ -36,6 +30,13 @@ Authorization: Bearer <DOOMSCROLLR_API_KEY>
 Get a free API key from Dashboard → Settings → API keys:
 
 https://doomscrollr.com/register?free=1&utm_source=github&utm_medium=readme&utm_campaign=developer_funnel&utm_content=mcp_get_api_key
+
+## Discovery and product answers
+
+- Public [AI Catalog](https://mcp.doomscrollr.com/.well-known/ai-catalog.json) and [Server Card](https://mcp.doomscrollr.com/mcp/server-card) describe where to connect. The [legacy discovery document](https://mcp.doomscrollr.com/.well-known/mcp) and [legacy catalog](https://mcp.doomscrollr.com/.well-known/mcp/server-card.json) remain available.
+- For public product answers and plan limits, use [product facts](https://doomscrollr.com/docs/product-facts.json). Connected clients can list and read that exact HTTPS URI with `resources/list` and `resources/read`. The server retrieves the JSON without forwarding account credentials. For account-specific data, use the authenticated account resources instead.
+- All remote MCP requests, including `server/discover`, require OAuth or a Bearer API key. For [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), send `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `params._meta`. Mirror the version and method in `MCP-Protocol-Version` and `Mcp-Method`; also mirror the tool/prompt name or resource URI in `Mcp-Name` for `tools/call`, `prompts/get` and `resources/read`.
+- Modern clients can skip discovery and make a request directly. Older clients can still use `initialize`. Discovery and list cache hints apply at the MCP level; HTTP POSTs and OAuth responses are never shared-cacheable.
 
 ## Claude Desktop / local MCP clients
 
@@ -74,7 +75,7 @@ All tools are namespaced `doomscrollr_*`.
 | Risk | Tools / categories | Notes |
 |---|---|---|
 | Read-only | `get_profile`, `get_settings`, `list_posts`, `list_products`, `list_subscribers`, `top_liked_posts`, `get_embed_code`, `domain_status`, integration status tools | Safe for inspection and analytics. |
-| Write / draft-safe | `publish_post`, `publish_polymarket_post`, `publish_image_post`, `create_page`, `create_contact_page`, `create_product`, `add_subscriber`, RSS/Pinterest connect/search tools | Prefer `draft` or explicit confirmation when publication timing is unclear. `publish_post` asks DOOMSCROLLR to repair/fetch preview metadata first and reports a clear error instead of creating broken published posts. |
+| Write | `publish_post`, `publish_polymarket_post`, `publish_image_post`, `create_page`, `create_contact_page`, `create_product`, `add_subscriber`, `connect_rss`, `connect_pinterest`, `search_pinterest_and_post` | Prefer `draft` where supported or ask for confirmation. Use `search_pinterest` for read-only searches. Feed connections may publish automatically. |
 | Destructive | `delete_post`, `delete_product`, `remove_subscriber`, bulk delete tools, disconnect integration/domain tools | Ask for explicit confirmation before calling. |
 | Payment/domain-sensitive | `buy_domain`, price/inventory/subscription changes, checkout-related product edits | Requires explicit user approval. |
 
@@ -95,7 +96,7 @@ All tools are namespaced `doomscrollr_*`.
 ## Example prompts
 
 ```text
-Build me a Linktree, but owned. Use my brand colors and add subscriber capture.
+Create a links page on my DOOMSCROLLR site. Use my brand colors and add subscriber capture.
 ```
 
 ```text
@@ -150,6 +151,10 @@ Use MCP when an agent is directly doing the work. Use REST/OpenAPI for apps and 
 | `OAUTH_STRICT_REDIRECT_HOSTS` | no | If `1`, reject registration and authorization for callbacks outside the trusted-host list |
 
 ## Development
+
+The three experimental inbox tools are not registered in the HTTP or stdio release. For development with a backend implementing `/inbox` and `/inbox/test`, `createServer` accepts `{ inbox: true }` as its third argument. This enables forwarding status, changes to DNS and mail routing, and sending verification and test emails. Confirm recipients and any replacement of existing mail routing first.
+
+`npm test` builds the server and runs local fixtures for HTTP, stdio, OAuth, widgets and scrapers. Runtime identity, outgoing client headers and discovery documents use the release in `package.json`. Registry publication is a separate step: a local manifest is not proof of a published version or directory listing.
 
 ```bash
 npm install

@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
+import { TOOL_SCOPE } from "./metadata.js";
 
 const DEFAULT_ISSUER = "https://mcp.doomscrollr.com";
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
@@ -404,6 +405,8 @@ async function exchangeDoomscrollrCredentials(email: string, password: string, u
 export function resolveDoomscrollrApiKeyFromBearer(token: string): string | null {
   const oauthAccess = readOAuthToken(token, "access");
   if (oauthAccess) return oauthAccess.apiKey;
+  // Never reinterpret an expired/invalid OAuth token, refresh token or code as an API key.
+  if (token.startsWith("dso_") || /^ds[cr]_[^.]+\.[^.]+\.[^.]+$/.test(token)) return null;
 
   // Preserve the original direct Bearer API-key behavior for Claude/Cursor/etc.
   return token;
@@ -647,6 +650,7 @@ export function renderAuthorizePage(req: Request, res: Response, errorMessage?: 
   <main>
     <h1>Authorize DOOMSCROLLR MCP</h1>
     <p><strong>${htmlEscape(resolved.client.clientName)}</strong> wants permission to call the DOOMSCROLLR MCP server on your behalf.</p>
+    <p>${htmlEscape(TOOL_SCOPE)}</p>
     ${errorMessage ? `<p class="error">${htmlEscape(errorMessage)}</p>` : ""}
     <dl>
       <dt>Application</dt>

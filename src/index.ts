@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { dualEraStdio } from "./protocol.js";
 import { createServer } from "./server.js";
 
 const apiKey = process.env.DOOMSCROLLR_API_KEY || "";
@@ -17,7 +18,7 @@ if (!apiKey) {
 async function main() {
   const server = createServer(apiKey, baseUrl);
   const transport = new StdioServerTransport();
-  await server.connect(transport);
+  await server.connect(dualEraStdio(transport));
 }
 
 main().catch((err) => {

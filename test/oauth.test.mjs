@@ -9,6 +9,7 @@ import {
   readRegisteredClient,
   registerOAuthClient,
   renderAuthorizePage,
+  resolveDoomscrollrApiKeyFromBearer,
   resetOAuthRateLimitsForTests,
   validateRedirectUri,
 } from "../dist/oauth.js";
@@ -214,6 +215,7 @@ test("authorize shows the registered client name and callback host", () => {
   assert.equal(res.statusCode, 200);
   assert.match(String(res.body), /ChatGPT/);
   assert.match(String(res.body), /chatgpt.com/);
+  assert.match(String(res.body), /publish.*permanently delete.*membership access.*payment intent/);
   assert.match(String(res.body), /name="password"/);
   assert.doesNotMatch(String(res.body), /confirm_untrusted_client/);
 });
@@ -325,6 +327,10 @@ test("token exchange requires PKCE and the registered redirect", async () => {
     assert.equal(ok.statusCode, 200);
     assert.equal(typeof ok.body.access_token, "string");
     assert.equal(typeof ok.body.refresh_token, "string");
+    assert.equal(resolveDoomscrollrApiKeyFromBearer(ok.body.access_token), "test-api-key");
+    assert.equal(resolveDoomscrollrApiKeyFromBearer(ok.body.refresh_token), null);
+    assert.equal(resolveDoomscrollrApiKeyFromBearer(code), null);
+    assert.equal(resolveDoomscrollrApiKeyFromBearer("test-api-key"), "test-api-key");
   } finally {
     globalThis.fetch = previousFetch;
   }

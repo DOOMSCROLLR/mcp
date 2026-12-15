@@ -1,68 +1,26 @@
-// Build a richer server-card.json by introspecting the registered MCP tools.
-// Uses Zod 4's built-in toJSONSchema().
-import { writeFileSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { z } from "zod/v4";
+// Build the legacy catalog from the same public list operations used by clients.
+import { writeFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../dist/server.js";
+import { ENDPOINT, LEGACY_INFO, VERSION } from "../dist/metadata.js";
 
-const server = createServer("placeholder-server-card-build", "https://doomscrollr.com/api/v1");
-// McpServer holds _registeredTools directly
-const reg = server._registeredTools || {};
-console.log("_registeredTools keys count:", Object.keys(reg).length);
-const names = Object.keys(reg).sort();
-const tools = [];
-for (const name of names) {
-  const t = reg[name];
-  let inputSchema = { type: "object", properties: {} };
-  try {
-    if (t.inputSchema) {
-      const js = z.toJSONSchema(t.inputSchema);
-      if (js && typeof js === "object") {
-        const { $schema, ...rest } = js;
-        inputSchema = rest;
-      }
-    }
-  } catch (err) {
-    console.error(`tool ${name} schema convert error:`, err.message);
-  }
-  if (!inputSchema.type) inputSchema.type = "object";
-  if (!inputSchema.properties) inputSchema.properties = {};
-
-  let outputSchema;
-  try {
-    if (t.outputSchema && typeof z.toJSONSchema === "function") {
-      const js = z.toJSONSchema(t.outputSchema);
-      if (js && typeof js === "object") {
-        const { $schema, ...rest } = js;
-        outputSchema = rest;
-      }
-    }
-  } catch (err) { /* ignore */ }
-
-  const tool = {
-    name,
-    description: t.description || "",
-    inputSchema,
-    annotations: {
-      title: t.annotations?.title || name.replace(/^doomscrollr_/, "").split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "),
-      readOnlyHint: !!t.annotations?.readOnlyHint,
-      destructiveHint: !!t.annotations?.destructiveHint,
-      openWorldHint: !!t.annotations?.openWorldHint,
-    },
-  };
-  if (outputSchema) tool.outputSchema = outputSchema;
-  tools.push(tool);
-}
+const server = createServer("", "https://example.invalid");
+const client = new Client({ name: "catalog-builder", version: VERSION });
+const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+await server.connect(serverTransport);
+await client.connect(clientTransport);
+const [{ tools }, { resources }, { prompts }] = await Promise.all([
+  client.listTools(), client.listResources(), client.listPrompts(),
+]).finally(() => Promise.all([client.close(), server.close()]));
 
 const card = {
-  serverInfo: { name: "doomscrollr", version: "1.0.24" },
+  serverInfo: LEGACY_INFO,
   authentication: { required: true, schemes: ["oauth2", "bearer"] },
-  transport: { type: "streamable-http", url: "https://mcp.doomscrollr.com/mcp" },
+  transport: { type: "streamable-http", url: ENDPOINT },
   metadata: {
     title: "DOOMSCROLLR",
-    description:
-      "Build owned-audience websites: pages, posts, products, subscribers, capture, RSS/Pinterest, ShopMy/Shopify imports, tickets, memberships, and analytics from any MCP client.",
+    description: LEGACY_INFO.description,
     vendor: "DOOMSCROLLR",
     homepage: "https://mcp.doomscrollr.com",
     docs: "https://mcp.doomscrollr.com",
@@ -74,20 +32,10 @@ const card = {
   },
   icon: "https://doomscrollr.com/share.png",
   logo: "https://doomscrollr.com/share.png",
-  tools,
-  resources: [
-    { uri: "ui://doomscrollr/widgets/pinterest-v1.html", name: "doomscrollr-pinterest-widget", mimeType: "text/html;profile=mcp-app", description: "Pinterest search results card with imageable pins ready to draft." },
-    { uri: "ui://doomscrollr/widgets/product-v1.html", name: "doomscrollr-product-widget", mimeType: "text/html;profile=mcp-app", description: "Product / Shopify import card with title, price, image, and CTA." },
-    { uri: "ui://doomscrollr/widgets/style-v1.html", name: "doomscrollr-style-widget", mimeType: "text/html;profile=mcp-app", description: "Style preset preview card showing applied brand styling." },
-    { uri: "ui://doomscrollr/widgets/analytics-v1.html", name: "doomscrollr-analytics-widget", mimeType: "text/html;profile=mcp-app", description: "Top-liked posts analytics card for the last N days." },
-  ],
-  prompts: [],
+  tools: tools.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  resources,
+  prompts,
 };
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const out = resolve(__dirname, "..", "dist", "server-card.json");
-mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, JSON.stringify(card, null, 2));
-console.log(`wrote ${out} with ${tools.length} tools`);
-const sample = tools.find((x) => x.name === "doomscrollr_publish_post") || tools[0];
-console.log("sample:", JSON.stringify(sample, null, 2).slice(0, 1200));
+writeFileSync(new URL("../dist/server-card.json", import.meta.url), JSON.stringify(card));
+console.log(`Built legacy catalog ${VERSION} with ${tools.length} tools`);

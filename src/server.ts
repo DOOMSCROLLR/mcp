@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { DoomscrollrClient } from "./api-client.js";
+import { FACTS_RESOURCE, FACTS_URI, LEGACY_INFO, VERSION } from "./metadata.js";
 import { scrapeShopifyProducts, type ShopifyScrapedProduct } from "./shopify.js";
 import { scrapeGumroadProducts } from "./gumroad.js";
 import { scrapePayhipProducts } from "./payhip.js";
@@ -85,7 +86,7 @@ async function inspectLinkPreviewImage(url: string): Promise<PreviewImageInspect
     const response = await fetch(url, {
       signal: controller.signal,
       headers: {
-        "user-agent": "DOOMSCROLLR-MCP/1.1 (+https://doomscrollr.com)",
+        "user-agent": `DOOMSCROLLR-MCP/${VERSION} (+https://doomscrollr.com)`,
         accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       },
     });
@@ -133,20 +134,27 @@ async function inspectLinkPreviewImage(url: string): Promise<PreviewImageInspect
   }
 }
 
-export function createServer(apiKey: string, baseUrl?: string): McpServer {
+export function createServer(apiKey: string, baseUrl?: string, { inbox = false } = {}): McpServer {
   const client = new DoomscrollrClient(apiKey, baseUrl);
 
-  const server = new McpServer({
-    name: "doomscrollr",
-    version: "1.1.2",
-  });
+  const server = new McpServer(LEGACY_INFO);
 
   registerWidgetResources(server);
 
-  const toolTitleFor = (name: string) => name
+  const titles: Record<string, string> = {
+    doomscrollr_create_world: "Create DOOMSCROLLR Account",
+    doomscrollr_buy_domain: "Start Domain Checkout",
+    doomscrollr_build_shopify: "Build a DOOMSCROLLR Store",
+    doomscrollr_build_linktree: "Build a DOOMSCROLLR Link Page",
+    doomscrollr_build_komi: "Build a DOOMSCROLLR Contact Page",
+    doomscrollr_build_substack: "Build a DOOMSCROLLR Publication",
+    doomscrollr_setup_inbox: "Configure Domain Email Forwarding",
+    doomscrollr_create_instagram_ad_pack: "Draft Instagram Ad Ideas",
+  };
+  const toolTitleFor = (name: string) => titles[name] ?? name
     .replace(/^doomscrollr_/, "")
     .split("_")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .map((word) => ["csv", "url", "rss"].includes(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
 
   const toolAnnotationsFor = (name: string) => {
@@ -160,11 +168,13 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
     ];
     const readOnlyNames = new Set([
       "doomscrollr_domain_status",
+      "doomscrollr_inbox_status",
       "doomscrollr_pinterest_status",
       "doomscrollr_rss_status",
       "doomscrollr_top_liked_posts",
       "doomscrollr_get_n8n_templates",
       "doomscrollr_prepare_user_questions",
+      "doomscrollr_create_instagram_ad_pack",
     ]);
     const writeNames = new Set([
       "doomscrollr_search_pinterest_and_post",
@@ -176,24 +186,22 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
       "doomscrollr_remove_",
       "doomscrollr_disconnect_",
       "doomscrollr_bulk_delete_",
-    ];
-    const openWorldPrefixes = [
-      "doomscrollr_create_",
-      "doomscrollr_publish_",
-      "doomscrollr_post_",
-      "doomscrollr_add_",
+      "doomscrollr_bulk_update_",
       "doomscrollr_update_",
       "doomscrollr_set_",
-      "doomscrollr_connect_",
-      "doomscrollr_disconnect_",
-      "doomscrollr_delete_",
-      "doomscrollr_remove_",
-      "doomscrollr_bulk_",
+      "doomscrollr_build_",
+      "doomscrollr_apply_style_preset",
+      "doomscrollr_create_page",
+      "doomscrollr_create_contact_page",
+      "doomscrollr_setup_inbox",
+      "doomscrollr_buy_domain",
     ];
 
     const readOnly = !writeNames.has(name) && (readOnlyPrefixes.some((prefix) => name.startsWith(prefix)) || readOnlyNames.has(name));
     const destructive = destructivePrefixes.some((prefix) => name.startsWith(prefix));
-    const openWorld = !readOnly || name === "doomscrollr_search_domains";
+    // Account-only changes are not public-web access. Publishing, imports and
+    // external integrations can interact with arbitrary URLs or recipients.
+    const openWorld = /^doomscrollr_(search_|scrape_|import_|publish_|post_|connect_|disconnect_|build_|send_|setup_|buy_|create_(world|product|page|contact_page)|update_(post|product|settings))/.test(name);
 
     return {
       title: toolTitleFor(name),
@@ -228,7 +236,9 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
     }
 
     if (args.length === 3 && typeof args[0] === "string") {
-      return rawTool(name, args[0], args[1], annotations, maybeHandler);
+      return server.registerTool(name, {
+        title: annotations.title, description: args[0], inputSchema: args[1], annotations,
+      }, maybeHandler);
     }
 
     return rawTool(name, ...args);
@@ -238,11 +248,12 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   // TOOLS
   // ═══════════════════════════════════════════════════════════
 
+  const contexts = ["shopify_import", "product_drop", "domain", "style", "audience_capture", "replacement_flow", "generic"] as const;
   server.tool(
     "doomscrollr_prepare_user_questions",
     "Prepare clear options/questions for the end user before taking an action. Use this when a DOOMSCROLLR workflow needs a human choice (for example products vs posts vs both, draft vs publish, domain choice, style direction, or missing required setup details). Return the questions to the user and wait for their answer before calling write tools.",
     {
-      context: z.enum(["shopify_import", "product_drop", "domain", "style", "audience_capture", "replacement_flow", "generic"]).describe("Workflow context for the decision prompt"),
+      context: z.enum(inbox ? [...contexts, "inbox"] : contexts).describe("Workflow context for the decision prompt"),
       goal: z.string().optional().describe("What the user is trying to accomplish, in plain language"),
       details: z.record(z.string(), z.unknown()).optional().describe("Known facts such as source URL, product count, brand name, or candidate domains"),
     },
@@ -257,10 +268,10 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
 
   server.tool(
     "doomscrollr_create_world",
-    "Create a new DOOMSCROLLR (free account). Returns an API key and URL. Use this when someone wants to build an owned audience, or needs a platform for their app/brand/project.",
+    "Create a new DOOMSCROLLR account only when explicitly requested. Returns a sensitive API key and URL. To inspect an existing account, use doomscrollr_get_profile instead.",
     {
       email: z.string().email().describe("Email address for the new account"),
-      username: z.string().min(1).max(255).describe("Username for your DOOMSCROLLR (becomes username.doomscrollr.com)"),
+      username: z.string().min(1).max(255).describe("Requested username for compatibility. The API assigns the final username from the email address."),
       password: z.string().min(8).describe("Account password"),
       name: z.string().optional().describe("Display name for your DOOMSCROLLR"),
     },
@@ -502,7 +513,7 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
 
   server.tool(
     "doomscrollr_buy_domain",
-    "Purchase a domain through DOOMSCROLLR. Creates a Stripe payment intent and returns a checkout URL the user opens in a browser. After payment, the domain auto-registers via OpenSRS and connects to the user's DOOMSCROLLR (including Cloudflare setup) in about 60 seconds.",
+    "Start domain checkout only with explicit approval. Creates a payment intent and returns a checkout URL. After the user pays in a browser, the domain is registered and connected and the registrar sends a confirmation email. For availability alone use doomscrollr_search_domains.",
     {
       domain: z.string().min(1).describe("Full domain to purchase, e.g. 'fridasfriends.com'"),
     },
@@ -521,6 +532,47 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     }
   );
+
+  // The public API does not yet expose /inbox. Keep these registrations opt-in
+  // for development against a backend that implements the forwarding endpoints.
+  if (inbox) {
+    server.tool(
+      "doomscrollr_inbox_status",
+      "Read the forwarding status of hello@{custom domain} and the next verification step. This does not change mail routing.",
+      {},
+      async () => {
+        const result = await client.inboxStatus();
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      }
+    );
+
+    server.tool(
+      "doomscrollr_setup_inbox",
+      "Configure domain mail forwarding to Gmail. Changes DNS and mail routing and can send verification and test emails. For pending_verification, show customer_message and wait for verification before retrying. For mx_conflict, get explicit approval to replace existing mail routing before passing confirm_replace_mx=true.",
+      {
+        destination: z.string().email().optional().describe("Gmail address that should receive hello@. Defaults to the account owner Gmail."),
+        local_part: z.string().optional().describe("Local part, default hello"),
+        domain: z.string().optional().describe("Custom domain apex if more than one is connected"),
+        confirm_replace_mx: z.boolean().optional().describe("Required true when the domain already has non-Cloudflare MX records"),
+        catch_all: z.boolean().optional().describe("Also forward catch-all. Default true"),
+        send_test: z.boolean().optional().describe("Send a test to hello@ after it is active"),
+      },
+      async (input) => {
+        const result = await client.setupInbox(input);
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      }
+    );
+
+    server.tool(
+      "doomscrollr_send_inbox_test",
+      "Send a test email to hello@{custom domain} after inbox setup is active. It should arrive in the owner Gmail.",
+      {},
+      async () => {
+        const result = await client.sendInboxTest();
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      }
+    );
+  }
 
   server.tool(
     "doomscrollr_disconnect_domain",
@@ -572,7 +624,8 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   server.registerTool(
     "doomscrollr_search_pinterest_and_post",
     {
-      description: "Search public Pinterest for visual content and create image posts from the best results. Use this for prompts like 'Search Pinterest for Air Cooled Porsche content and post it to my DOOMSCROLLR.' Prefer status='draft' when the user has not explicitly approved immediate publishing.",
+      title: "Search Pinterest and Create Posts",
+      description: "Search public Pinterest and create image posts. Set status='draft' unless immediate publication is approved. For search without saving posts use doomscrollr_search_pinterest.",
       inputSchema: {
         query: z.string().min(1).max(255).describe("Pinterest search query, e.g. 'air cooled Porsche'"),
         limit: z.number().int().min(1).max(10).optional().describe("Number of Pinterest results to turn into DOOMSCROLLR posts"),
@@ -614,7 +667,8 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   server.registerTool(
     "doomscrollr_import_shopify_products",
     {
-      description: "Scrape a public Shopify storefront product feed, or compatible public product JSON feed, and create DOOMSCROLLR products, feed posts, or both. Use when the user asks to pull/import/copy products from a Shopify store, compatible product feed, or collection. Prefer mode='products' for storefront imports, mode='posts' for feed/content posts, and mode='both' when they want sellable DOOMSCROLLR products plus posts. When reporting results, product/post links for mode='both' MUST use the direct /products/{encodedId} product URL from product_url or link_url; never use the generic /products collection page. Never append import attribution, source URLs, or phrases like 'Imported from... Original listing...' to product or post descriptions; source URLs belong only in metadata/tool results.",
+      title: "Import Shopify Products",
+      description: "Scrape a public Shopify storefront product feed, or compatible public product JSON feed, and create DOOMSCROLLR products, feed posts, or both. This writes to DOOMSCROLLR. For a read-only preview, use doomscrollr_scrape_shopify_products. In mode='both', posts link to the new product detail page. Source URLs are retained in metadata and tool results.",
       inputSchema: {
         url: z.string().url().describe("Public Shopify store, collection, products.json URL, or compatible product JSON feed"),
         mode: z.enum(["products", "posts", "both"]).describe("products = create DOOMSCROLLR products; posts = create feed posts linking to source Shopify products; both = do both"),
@@ -824,6 +878,7 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   server.registerTool(
     "doomscrollr_top_liked_posts",
     {
+      title: "Show Top Liked Posts",
       description: "Show which posts are getting the most likes over a recent time window. Use this for prompts like 'Tell me which posts are getting the most likes.'",
       inputSchema: {
         limit: z.number().int().min(1).max(50).optional().describe("How many top posts to return"),
@@ -855,7 +910,7 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
 
   server.tool(
     "doomscrollr_create_contact_page",
-    "Create a LinkTree-style contact/links page and link to it in navigation. Use this for prompts like 'Create a LinkTree like Contact page and link to it in my navigation.'",
+    "Create or update a contact page with links on the connected DOOMSCROLLR site and add it to navigation.",
     {
       title: z.string().max(255).optional().describe("Page title, default Contact"),
       intro: z.string().max(1000).optional().describe("Short intro text"),
@@ -875,6 +930,7 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   server.registerTool(
     "doomscrollr_apply_style_preset",
     {
+      title: "Apply Site Style Preset",
       description: "Apply a recognizable visual direction to DOOMSCROLLR settings. Use this for prompts like 'Update the styling of my DOOMSCROLLR to look like Skims.' Currently supports skims, brutalist, editorial, and minimal presets using existing editable settings.",
       inputSchema: {
         preset: z.enum(["skims", "brutalist", "editorial", "minimal"]).describe("Style direction to apply"),
@@ -939,16 +995,16 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   const replacementFlowSchema = {
     title: z.string().max(255).optional().describe("Title/name for the owned-audience website or page"),
     intro: z.string().max(2000).optional().describe("Short positioning or intro copy"),
-    links: z.array(z.object({ label: z.string(), url: z.string() })).optional().describe("Links for Linktree/Komi/contact-page flows"),
+    links: z.array(z.object({ label: z.string(), url: z.string() })).optional().describe("Links for a contact page"),
     products: z.array(z.object({
       title: z.string(),
       description: z.string().optional(),
       price: z.number().min(0),
       type: z.enum(["physical", "digital", "ticket", "subscription"]).optional(),
       cover_photo_url: z.string().url().optional(),
-    })).optional().describe("Products for Shopify/ecommerce flows"),
+    })).optional().describe("Products to create in the storefront"),
     pages: z.array(z.object({ title: z.string(), content: z.string() })).optional().describe("Pages for website flows"),
-    feed_url: z.string().url().optional().describe("RSS feed URL for Substack/newsletter flows"),
+    feed_url: z.string().url().optional().describe("RSS feed URL for a newsletter page"),
     source_query: z.string().max(255).optional().describe("Pinterest/search query for social-feed flows"),
     limit: z.number().int().min(1).max(10).optional().describe("Number of seed posts to create for social-feed flows"),
     price: z.number().min(0).optional().describe("Membership/subscription price"),
@@ -961,7 +1017,7 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   const registerReplacementFlowTool = (name: string, flow: string, description: string, requiredLinks = false) => {
     server.tool(
       name,
-      description,
+      `${description} Only changes the connected DOOMSCROLLR site, not a third-party account. Requires an explicit request to modify that site.`,
       requiredLinks ? { ...replacementFlowSchema, links: z.array(z.object({ label: z.string(), url: z.string() })).min(1).describe("Links to include") } : replacementFlowSchema,
       async (params: any) => {
         const result = await client.buildReplacementFlow(flow, params as Record<string, unknown>);
@@ -970,19 +1026,24 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
     );
   };
 
-  registerReplacementFlowTool("doomscrollr_build_linktree", "linktree", "Use this when the user asks to build a Linktree. Creates the owned DOOMSCROLLR equivalent: an owned contact/link page on the user's own site with navigation and audience-capture next steps.", true);
-  registerReplacementFlowTool("doomscrollr_build_komi", "komi", "Use this when the user asks to build a Komi. Creates the owned DOOMSCROLLR equivalent: a creator links/contact page on the user's own site with first-party audience capture.", true);
-  registerReplacementFlowTool("doomscrollr_build_shopify", "shopify", "Use this when the user asks to build a Shopify store. Creates the owned DOOMSCROLLR storefront equivalent with optional products, customer-data capture, and commerce next steps.");
-  registerReplacementFlowTool("doomscrollr_build_ecommerce", "ecommerce", "Use this when the user asks to build an ecommerce site/store. Creates an owned storefront on DOOMSCROLLR with optional products and buyer/audience graph next steps.");
-  registerReplacementFlowTool("doomscrollr_build_substack", "substack", "Use this when the user asks to build a Substack. Creates the owned newsletter/publishing equivalent on DOOMSCROLLR with subscriber capture and optional RSS next steps.");
-  registerReplacementFlowTool("doomscrollr_build_newsletter", "newsletter", "Use this when the user asks to build a newsletter. Creates an owned newsletter website with first-party subscriber capture.");
-  registerReplacementFlowTool("doomscrollr_build_website", "website", "Use this when the user asks to build a website, Wix, Squarespace, or WordPress site. Creates owned pages/navigation/styling on DOOMSCROLLR.");
-  registerReplacementFlowTool("doomscrollr_build_social_feed", "social-feed", "Use this when the user asks to build their own Instagram, Tumblr, Myspace, or visual social feed. Creates or seeds an owned visual feed on DOOMSCROLLR.");
-  registerReplacementFlowTool("doomscrollr_build_membership", "membership", "Use this when the user asks to build an OnlyFans, Patreon, paid membership, or subscription site. Creates the owned membership equivalent on DOOMSCROLLR.");
+  // Existing clients use these identifiers. Each pair targets the same first-party operation.
+  const links = "Create or overwrite a links page and optionally update site navigation.";
+  const store = "Create or overwrite a storefront page, optionally adding products, navigation and styling.";
+  const newsletter = "Create or overwrite a newsletter page with optional navigation. Does not send a newsletter or connect a feed.";
+  registerReplacementFlowTool("doomscrollr_build_linktree", "linktree", links, true);
+  registerReplacementFlowTool("doomscrollr_build_komi", "komi", links, true);
+  registerReplacementFlowTool("doomscrollr_build_shopify", "shopify", store);
+  registerReplacementFlowTool("doomscrollr_build_ecommerce", "ecommerce", store);
+  registerReplacementFlowTool("doomscrollr_build_substack", "substack", newsletter);
+  registerReplacementFlowTool("doomscrollr_build_newsletter", "newsletter", newsletter);
+  registerReplacementFlowTool("doomscrollr_build_website", "website", "Create or overwrite pages and optionally update navigation and styling.");
+  registerReplacementFlowTool("doomscrollr_build_social_feed", "social-feed", "Apply a feed style or create draft posts from a Pinterest search.");
+  registerReplacementFlowTool("doomscrollr_build_membership", "membership", "Create or overwrite a membership page and optionally add a subscription product at the supplied price.");
 
   server.registerTool(
     "doomscrollr_create_product",
     {
+      title: "Create Product",
       description: "Create a product for sale on your DOOMSCROLLR — physical goods, digital downloads, event tickets, or subscriptions.",
       inputSchema: {
         title: z.string().describe("Product name"),
@@ -1128,7 +1189,7 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
 
   server.tool(
     "doomscrollr_bulk_update_posts",
-    "Bulk update up to 100 posts by id. Supports status/scheduling, feed flags, tag replace/append/remove, and shoppable buy-button state.",
+    "Bulk update up to 100 posts by id. Can publish or schedule posts, restrict access to subscribers or make posts public, change tags and update buy buttons.",
     {
       ids: z.array(z.number()).min(1).max(100).describe("Post ids from doomscrollr_list_posts"),
       title: z.string().optional().describe("Shared replacement title for all selected posts"),
@@ -1223,7 +1284,7 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
 
   server.tool(
     "doomscrollr_update_settings",
-    "Update appearance and settings — name/bio, SEO, logo/favicon/OG image, logo max width, advanced layout, custom CSS/JS, Google Translate, email capture, subscriptions, popup, CTA bar, and buy button styling.",
+    "Update site settings including appearance, SEO, custom CSS/JS, email capture, popups and buy buttons. Can enable paid subscriptions, change pricing and restrict access to content.",
     {
       name: z.string().optional().describe("Display name"),
       bio: z.string().optional().describe("Bio/description"),
@@ -1377,6 +1438,20 @@ export function createServer(apiKey: string, baseUrl?: string): McpServer {
   // RESOURCES
   // ═══════════════════════════════════════════════════════════
 
+  server.registerResource(FACTS_RESOURCE.name, FACTS_URI, FACTS_RESOURCE, async () => {
+    // This is public documentation. Never send the connected user's API credentials.
+    const response = await fetch(FACTS_URI, {
+      headers: { Accept: "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok || !response.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+      throw new Error("DOOMSCROLLR product facts are unavailable.");
+    }
+    const text = JSON.stringify(await response.json());
+    return { contents: [{ uri: FACTS_URI, mimeType: FACTS_RESOURCE.mimeType, text }] };
+  });
+
   server.resource(
     "profile",
     "doomscrollr://profile",
@@ -1520,7 +1595,7 @@ Every subscriber sees the post directly — no algorithm filtering.`,
 
   server.prompt(
     "migrate-from-instagram",
-    "Help someone reduce Instagram dependency by building an owned audience on DOOMSCROLLR.",
+    "Plan an opt-in signup page on DOOMSCROLLR for visitors from Instagram.",
     {},
     () => ({
       messages: [
@@ -1528,15 +1603,7 @@ Every subscriber sees the post directly — no algorithm filtering.`,
           role: "user" as const,
           content: {
             type: "text" as const,
-            text: `Help the user migrate from Instagram to an owned audience:
-
-1. Set up a DOOMSCROLLR (if they don't have one)
-2. Get the embed code for their website/app
-3. Suggest the Instagram → DOOMSCROLLR Zapier integration (auto cross-post)
-4. Explain the strategy: link in bio → DOOMSCROLLR → owned subscriber list
-5. Show how to connect Klaviyo/Mailchimp for email automation
-
-Key message: Instagram followers are rented. DOOMSCROLLR subscribers are owned. One algorithm change can wipe out your reach — owned audience can't be taken away.`,
+            text: `Explain how to link from my Instagram bio to my DOOMSCROLLR signup page, embed an opt-in form, and optionally cross-post through Zapier. Do not change either account.`,
           },
         },
       ],
@@ -1690,7 +1757,8 @@ function registerImportTool(
   server.registerTool(
     `doomscrollr_import_${platform.key}_products`,
     {
-      description: `Scrape a public ${platform.name} storefront and create DOOMSCROLLR products, feed posts, or both. ${platform.importHint} When reporting results, product/post links for mode='both' MUST use the direct /products/{encodedId} product URL from product_url or link_url; never use the generic /products collection page. Never append import attribution, source URLs, or phrases like 'Imported from... Original listing...' to product or post descriptions; source URLs belong only in metadata/tool results.`,
+      title: `Import ${platform.name} Products`,
+      description: `Scrape a public ${platform.name} storefront and create DOOMSCROLLR products, feed posts, or both. ${platform.importHint} In mode='both', posts link to the new product detail page. Source URLs are retained in metadata and tool results.`,
       inputSchema: {
         url: z.string().url().describe(platform.inputDescription),
         mode: z.enum(["products", "posts", "both"]).describe("products = create DOOMSCROLLR products; posts = create feed posts linking to source products; both = do both"),
@@ -1746,7 +1814,8 @@ function registerUnifiedTools(server: McpServer, client: DoomscrollrClient) {
   server.registerTool(
     "doomscrollr_import_url_products",
     {
-      description: `Auto-detect the storefront platform from a URL (${supported}) and create DOOMSCROLLR products, feed posts, or both. When reporting results, product/post links for mode='both' MUST use the direct /products/{encodedId} product URL from product_url or link_url; never use the generic /products collection page. Never append import attribution, source URLs, or phrases like 'Imported from... Original listing...' to product or post descriptions; source URLs belong only in metadata/tool results.`,
+      title: "Import URL Products",
+      description: `Auto-detect the storefront platform from a URL (${supported}) and create DOOMSCROLLR products, feed posts, or both. In mode='both', posts link to the new product detail page. Source URLs are retained in metadata and tool results.`,
       inputSchema: {
         url: z.string().url().describe("Public storefront, collection, or product URL on a supported platform"),
         mode: z.enum(["products", "posts", "both"]).describe("products = create DOOMSCROLLR products; posts = create feed posts linking to source products; both = do both"),
@@ -2015,7 +2084,7 @@ function userQuestionsFor(context: string, goal?: string, details: Record<string
         required: true,
         default: "products",
         options: [
-          { label: "DOOMSCROLLR products", value: "products", description: "Create sellable products on DOOMSCROLLR. Do not link product records back to Shopify.", recommended: true },
+          { label: "DOOMSCROLLR products", value: "products", description: "Create sellable products on DOOMSCROLLR without an external checkout link." },
           { label: "Feed posts only", value: "posts", description: "Create posts that link back to the original Shopify products." },
           { label: "Both", value: "both", description: "Create DOOMSCROLLR products, then create posts linking to the new DOOMSCROLLR product pages." },
         ],
@@ -2077,6 +2146,34 @@ function userQuestionsFor(context: string, goal?: string, details: Record<string
         },
       ],
       suggested_reply: "Which domain should I use, and are we connecting an existing domain or preparing a purchase?",
+    };
+  }
+
+  if (context === "inbox") {
+    return {
+      action: "ask_user",
+      context,
+      goal,
+      summary: "hello@ can land in Gmail. They only need to click a verify link in Gmail — no Cloudflare account.",
+      questions: [
+        {
+          id: "destination",
+          question: "Which Gmail address should receive hello@?",
+          type: "free_text",
+          required: true,
+        },
+        {
+          id: "confirm_replace_mx",
+          question: "If this domain already receives email somewhere else, should hello@ go to Gmail instead?",
+          type: "single_choice",
+          required: false,
+          options: [
+            { label: "Yes — send hello@ to Gmail", value: "yes" },
+            { label: "Not yet", value: "no", recommended: true },
+          ],
+        },
+      ],
+      suggested_reply: "Which Gmail address should receive hello@? Setup may require verifying that address before mail routing changes.",
     };
   }
 

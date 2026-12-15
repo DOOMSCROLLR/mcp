@@ -2,9 +2,9 @@
  * DOOMSCROLLR API client — wraps the v1 REST API for MCP tool implementations.
  */
 
+import { PACKAGE as CLIENT_NAME, VERSION as CLIENT_VERSION } from "./metadata.js";
+
 const DEFAULT_BASE_URL = "https://doomscrollr.com/api/v1";
-const CLIENT_NAME = "@doomscrollr/mcp-server";
-const CLIENT_VERSION = "1.1.2";
 
 export class DoomscrollrClient {
   private baseUrl: string;
@@ -256,6 +256,25 @@ export class DoomscrollrClient {
 
   async disconnectDomain(domain: string) {
     return this.request("DELETE", `/domain/${encodeURIComponent(domain)}`);
+  }
+
+  async inboxStatus() {
+    return this.request("GET", "/inbox");
+  }
+
+  async setupInbox(input: {
+    destination?: string;
+    local_part?: string;
+    domain?: string;
+    confirm_replace_mx?: boolean;
+    catch_all?: boolean;
+    send_test?: boolean;
+  } = {}) {
+    return this.request("POST", "/inbox", input);
+  }
+
+  async sendInboxTest() {
+    return this.request("POST", "/inbox/test");
   }
 
   async getCurationTheme() {

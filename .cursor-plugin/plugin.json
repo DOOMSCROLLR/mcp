@@ -1,7 +1,7 @@
 {
   "name": "doomscrollr",
-  "version": "1.0.23",
-  "description": "Build owned-audience websites: pages, posts, products, subscribers, ShopMy/Shopify imports, tickets, memberships, RSS/Pinterest, and analytics — from any AI agent.",
+  "version": "1.1.4",
+  "description": "Manage DOOMSCROLLR sites: publish posts, export subscribers, bulk delete records, change membership access and start domain checkout.",
   "author": {
     "name": "DOOMSCROLLR",
     "url": "https://doomscrollr.com"
@@ -12,13 +12,10 @@
   "keywords": [
     "doomscrollr",
     "mcp",
-    "owned-audience",
-    "creator-tools",
-    "linktree-alternative",
-    "shopify-alternative",
-    "shopmy",
-    "ltk",
-    "ai-agents"
+    "publishing",
+    "storefronts",
+    "subscribers",
+    "analytics"
   ],
   "mcpServers": "./.mcp.json"
 }
